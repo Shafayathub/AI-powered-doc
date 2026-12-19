@@ -7,12 +7,19 @@ const SHUTDOWN_TIMEOUT_MS = 10_000;
 
 const env = loadEnv();
 const logger = createLogger(env.LOG_LEVEL);
-const deps = createDependencies(env);
+const deps = await createDependencies(env);
 
 const app = createApp({
   apiKey: env.API_KEY,
   corsOrigin: env.CORS_ORIGIN,
   healthChecks: deps.healthChecks,
+  documents: {
+    repository: deps.repository,
+    queue: deps.queue,
+    storage: deps.storage,
+    maxUploadBytes: env.MAX_UPLOAD_MB * 1024 * 1024,
+    maxFilesPerUpload: env.MAX_FILES_PER_UPLOAD,
+  },
   logger,
 });
 

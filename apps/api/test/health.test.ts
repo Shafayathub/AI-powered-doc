@@ -1,6 +1,11 @@
 import request from 'supertest';
 import { describe, expect, it } from 'vitest';
-import { buildTestApp } from './helpers.js';
+import { createTestContext } from './helpers.js';
+import type { HealthCheck } from '../src/routes/health.js';
+
+async function buildTestApp(healthChecks: HealthCheck[] = []) {
+  return (await createTestContext({ healthChecks })).app;
+}
 
 const up = async () => undefined;
 const down = async () => {
@@ -9,7 +14,7 @@ const down = async () => {
 
 describe('GET /health', () => {
   it('returns 200 and ok when every dependency is up', async () => {
-    const app = buildTestApp([
+    const app = await buildTestApp([
       { name: 'database', check: up },
       { name: 'redis', check: up },
     ]);
@@ -21,7 +26,7 @@ describe('GET /health', () => {
   });
 
   it('returns 503 and degraded when a dependency is down', async () => {
-    const app = buildTestApp([
+    const app = await buildTestApp([
       { name: 'database', check: up },
       { name: 'redis', check: down },
     ]);
@@ -33,7 +38,7 @@ describe('GET /health', () => {
   });
 
   it('does not require an API key', async () => {
-    const res = await request(buildTestApp()).get('/health');
+    const res = await request(await buildTestApp()).get('/health');
     expect(res.status).toBe(200);
   });
 });

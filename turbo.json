@@ -11,12 +11,14 @@
     "API_URL",
     "CORS_ORIGIN",
     "MAX_UPLOAD_MB",
-    "UPLOAD_DIR",
     "WORKER_CONCURRENCY",
     "OPENROUTER_API_KEY",
     "OPENROUTER_MODEL",
     "GEMINI_API_KEY",
-    "UV_LINK_MODE"
+    "UV_LINK_MODE",
+    "STORAGE_DIR",
+    "MAX_FILES_PER_UPLOAD",
+    "OCR_DPI"
   ],
   "tasks": {
     "db:generate": {

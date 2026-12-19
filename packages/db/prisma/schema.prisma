@@ -7,6 +7,9 @@ datasource db {
   provider = "postgresql"
 }
 
+// Tables use snake_case names so the Python worker can query them directly.
+// IDs written by the worker use database-side defaults (gen_random_uuid()).
+
 enum DocumentStatus {
   QUEUED
   PROCESSING
@@ -15,17 +18,78 @@ enum DocumentStatus {
   FAILED
 }
 
+enum DocumentKind {
+  PDF
+  IMAGE
+  SPREADSHEET
+  CSV
+}
+
+enum PageMethod {
+  TEXT_LAYER
+  OCR
+  SPREADSHEET
+}
+
+enum EventStatus {
+  STARTED
+  SUCCEEDED
+  FAILED
+}
+
 model Document {
-  id           String         @id @default(uuid()) @db.Uuid
-  originalName String
-  mimeType     String
-  sizeBytes    Int
-  sha256       String
-  storagePath  String
-  status       DocumentStatus @default(QUEUED)
-  createdAt    DateTime       @default(now())
-  updatedAt    DateTime       @updatedAt
+  id                    String            @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  originalName          String            @map("original_name")
+  mimeType              String            @map("mime_type")
+  kind                  DocumentKind
+  sizeBytes             Int               @map("size_bytes")
+  sha256                String
+  storageKey            String            @map("storage_key")
+  status                DocumentStatus    @default(QUEUED)
+  pageCount             Int?              @map("page_count")
+  processedPages        Int               @default(0) @map("processed_pages")
+  errorCode             String?           @map("error_code")
+  errorMessage          String?           @map("error_message")
+  processingStartedAt   DateTime?         @map("processing_started_at")
+  processingCompletedAt DateTime?         @map("processing_completed_at")
+  createdAt             DateTime          @default(now()) @map("created_at")
+  updatedAt             DateTime          @default(now()) @updatedAt @map("updated_at")
+  pages                 DocumentPage[]
+  events                ProcessingEvent[]
 
   @@index([status])
   @@index([sha256])
+  @@index([createdAt])
+  @@map("documents")
+}
+
+model DocumentPage {
+  id            String     @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  documentId    String     @map("document_id") @db.Uuid
+  document      Document   @relation(fields: [documentId], references: [id], onDelete: Cascade)
+  pageNumber    Int        @map("page_number")
+  sheetName     String?    @map("sheet_name")
+  method        PageMethod
+  text          String
+  tableData     Json?      @map("table_data")
+  ocrConfidence Float?     @map("ocr_confidence")
+  warnings      String[]   @default([])
+  createdAt     DateTime   @default(now()) @map("created_at")
+
+  @@unique([documentId, pageNumber])
+  @@map("document_pages")
+}
+
+model ProcessingEvent {
+  id         String      @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  documentId String      @map("document_id") @db.Uuid
+  document   Document    @relation(fields: [documentId], references: [id], onDelete: Cascade)
+  stage      String
+  status     EventStatus
+  message    String?
+  durationMs Int?        @map("duration_ms")
+  createdAt  DateTime    @default(now()) @map("created_at")
+
+  @@index([documentId, createdAt])
+  @@map("processing_events")
 }

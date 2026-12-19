@@ -59,7 +59,7 @@ Baseline security the brief asks for: upload type and size checks, authenticated
 | # | Milestone | Outcome | Status | Plan |
 |---|---|---|---|---|
 | 1 | Monorepo foundation | The project starts locally with one command; every service and its storage run | complete | — |
-| 2 | Any file in, text out | A user uploads any supported format and gets clean text or table data; corrupted files fail with a clear reason | pending | — |
+| 2 | Any file in, text out | A user uploads any supported format and gets clean text or table data; corrupted files fail with a clear reason | complete | — |
 | 3 | Structured invoice extraction | Every processed document produces invoice JSON with missing or uncertain fields marked, never guessed | pending | — |
 | 4 | Validation and review flags | Records with missing fields, math mismatches or duplicates are flagged for manual review with readable reasons | pending | — |
 | 5 | API with background processing | Uploads return immediately; status, results, corrections and reprocessing of failed jobs work through the API | pending | — |

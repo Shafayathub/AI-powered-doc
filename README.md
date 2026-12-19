@@ -2,7 +2,7 @@
 
 Upload invoices, receipts, scanned PDFs, images and spreadsheets; extract invoice data with OCR + an LLM; validate it; search it through an API and a web UI.
 
-> Status: **Milestone 1 — monorepo foundation.** See [`.claude/prds/document-intelligence-system.prd.md`](.claude/prds/document-intelligence-system.prd.md) for requirements and milestones.
+> Status: **Milestone 2 — any file in, text out.** See [`.claude/prds/document-intelligence-system.prd.md`](.claude/prds/document-intelligence-system.prd.md) for requirements and milestones.
 
 ## Repository layout
 
@@ -39,6 +39,38 @@ pnpm dev                      # web :3000, api :4000, worker
 ```
 
 Open http://localhost:3000 — the System status card shows the API, database and Redis.
+
+## Using the API
+
+All `/api/v1` routes need the `x-api-key` header (the `API_KEY` from `.env`).
+
+```bash
+# Upload one or more files (field name: files). Returns 202 with accepted and rejected files.
+curl -X POST http://localhost:4000/api/v1/documents -H "x-api-key: $API_KEY" \
+  -F files=@invoice.pdf -F files=@receipt.jpg -F files=@ledger.xlsx
+
+# Processing status, progress (processedPages / pageCount), error reason and history
+curl http://localhost:4000/api/v1/documents/<id> -H "x-api-key: $API_KEY"
+
+# Extracted text and tables, page by page (limit 1-100)
+curl "http://localhost:4000/api/v1/documents/<id>/pages?offset=0&limit=20" -H "x-api-key: $API_KEY"
+```
+
+## How documents are processed
+
+| Format         | How text is extracted                                                                                                                        |
+| -------------- | -------------------------------------------------------------------------------------------------------------------------------------------- |
+| PDF (digital)  | Text layer, page by page (about 10 ms per page; 1,000 pages in about 10 s)                                                                   |
+| PDF (scanned)  | Pages without a usable text layer are rendered at `OCR_DPI` and OCR'd (about 0.5 s per page)                                                 |
+| JPG, PNG, TIFF | OCR of every frame, including multi-page TIFFs. Low-confidence results are retried on a cleaned-up copy (upscale, denoise, contrast, deskew) |
+| XLSX, XLS      | Every sheet becomes a page with a table (`tableData.rows`) and a text rendering. Sheets over 5,000 rows are truncated and flagged            |
+| CSV            | Delimiter detection (`,` `;` tab `                                                                                                           | `), UTF-8 then Windows-1252 then detected encoding, ragged rows tolerated |
+
+OCR uses [RapidOCR](https://github.com/RapidAI/RapidOCR) (PP-OCR models on ONNX Runtime). The models ship inside the Python package, so OCR works offline with no system install.
+
+Safety limits: PDF pages are rendered at no more than 4,000 px per side for OCR. Images over 50 megapixels are refused. Excel files that would expand past 500 MB, or have more than 200 sheets, are refused (zip-bomb protection). Documents whose processing stops for 15 minutes (for example after a worker crash) are marked `FAILED` by a sweeper. A file that cannot be queued is rolled back and reported in `rejected`.
+
+Files are checked by content, not by name, both when uploaded and again by the worker. Documents that cannot be processed end in `FAILED` with one of these codes: `UNSUPPORTED_TYPE`, `CORRUPTED_FILE`, `ENCRYPTED_FILE`, `EMPTY_DOCUMENT`, `FILE_MISSING`, `FILE_TOO_LARGE`, or `INTERNAL_ERROR` (unexpected errors, retried 3 times first).
 
 ## Scripts
 

@@ -1,32 +1,182 @@
-from dataclasses import dataclass, field
-from typing import Any
+from collections.abc import Iterator
+from pathlib import Path
+from uuid import UUID, uuid4
 
 import pytest
-from pydantic import ValidationError
 
-from worker.config import PROCESS_DOCUMENT_JOB
-from worker.jobs import UnknownJobError, process_document
+from worker.errors import DocumentErrorCode
+from worker.extraction.ocr import RapidOcrEngine
+from worker.extraction.types import DocumentKind, DocumentReader, ExtractedPage
+from worker.jobs import DocumentProcessor, UnknownJobError
 
-DOCUMENT_ID = "7f2c1a4e-9b3d-4c8a-a1f0-2d6e5b8c9a10"
-
-
-@dataclass
-class FakeJob:
-    data: dict[str, Any] = field(default_factory=dict)
-    name: str = PROCESS_DOCUMENT_JOB
-    id: str | None = "1"
+from .factories import digital_pdf, encrypted_pdf, invoice_image, save_image, xlsx_workbook
+from .fakes import FakeJob, FakeRepository
 
 
-async def test_accepts_a_valid_document_job() -> None:
-    result = await process_document(FakeJob(data={"documentId": DOCUMENT_ID}))
-    assert result == {"documentId": DOCUMENT_ID, "status": "accepted"}
+@pytest.fixture
+def storage(tmp_path: Path) -> Path:
+    (tmp_path / "documents").mkdir()
+    return tmp_path
 
 
-async def test_rejects_a_job_without_a_valid_document_id() -> None:
-    with pytest.raises(ValidationError):
-        await process_document(FakeJob(data={"documentId": "not-a-uuid"}))
+def _setup(
+    repository: FakeRepository, storage: Path, kind: DocumentKind, filename: str
+) -> tuple[UUID, Path]:
+    document_id = uuid4()
+    key = f"documents/{document_id}-{filename}"
+    repository.add(document_id, kind, key)
+    return document_id, storage / key
 
 
-async def test_rejects_an_unknown_job_name() -> None:
+@pytest.mark.parametrize(
+    ("kind", "filename", "make", "expected_pages"),
+    [
+        (DocumentKind.PDF, "a.pdf", lambda p: digital_pdf(p, pages=2), 2),
+        (DocumentKind.IMAGE, "a.png", lambda p: save_image(invoice_image(), p), 1),
+        (DocumentKind.SPREADSHEET, "a.xlsx", xlsx_workbook, 3),
+    ],
+)
+async def test_extracts_pages_and_completes(
+    storage: Path,
+    ocr_engine: RapidOcrEngine,
+    kind: DocumentKind,
+    filename: str,
+    make: object,
+    expected_pages: int,
+) -> None:
+    repository = FakeRepository()
+    document_id, path = _setup(repository, storage, kind, filename)
+    make(path)  # type: ignore[operator]
+
+    result = await DocumentProcessor(repository, storage, ocr_engine)(
+        FakeJob(data={"documentId": str(document_id)})
+    )
+
+    state = repository.documents[document_id]
+    assert result == {"documentId": str(document_id), "status": "COMPLETED"}
+    assert state.status == "COMPLETED"
+    assert state.page_count == expected_pages
+    assert sorted(state.pages) == list(range(1, expected_pages + 1))
+    assert "INV-2024-0042" in state.pages[1].text
+    assert [(stage, status) for stage, status, _ in state.events] == [
+        ("text_extraction", "STARTED"),
+        ("text_extraction", "SUCCEEDED"),
+    ]
+
+
+async def test_unprocessable_file_fails_with_a_reason_and_is_not_retried(
+    storage: Path, ocr_engine: RapidOcrEngine
+) -> None:
+    repository = FakeRepository()
+    document_id, path = _setup(repository, storage, DocumentKind.PDF, "locked.pdf")
+    encrypted_pdf(path)
+
+    result = await DocumentProcessor(repository, storage, ocr_engine)(
+        FakeJob(data={"documentId": str(document_id)})
+    )
+
+    state = repository.documents[document_id]
+    assert result["status"] == "FAILED"
+    assert state.status == "FAILED"
+    assert state.error is not None and state.error[0] is DocumentErrorCode.ENCRYPTED_FILE
+    assert state.events[-1][1] == "FAILED"
+
+
+async def test_missing_file_fails_cleanly(storage: Path, ocr_engine: RapidOcrEngine) -> None:
+    repository = FakeRepository()
+    document_id, _ = _setup(repository, storage, DocumentKind.PDF, "gone.pdf")
+
+    await DocumentProcessor(repository, storage, ocr_engine)(
+        FakeJob(data={"documentId": str(document_id)})
+    )
+
+    error = repository.documents[document_id].error
+    assert error is not None and error[0] is DocumentErrorCode.FILE_MISSING
+
+
+class ExplodingReader:
+    page_count = 2
+
+    def pages(self) -> Iterator[ExtractedPage]:
+        raise RuntimeError("disk on fire")
+        yield  # pragma: no cover
+
+    def close(self) -> None:
+        pass
+
+
+@pytest.mark.parametrize(("attempts_made", "marks_failed"), [(0, False), (2, True)])
+async def test_unexpected_errors_are_retried_and_only_final_attempt_marks_failure(
+    storage: Path, ocr_engine: RapidOcrEngine, attempts_made: int, marks_failed: bool
+) -> None:
+    repository = FakeRepository()
+    document_id, _ = _setup(repository, storage, DocumentKind.PDF, "a.pdf")
+
+    def reader_factory(path: Path, kind: DocumentKind) -> DocumentReader:
+        return ExplodingReader()
+
+    processor = DocumentProcessor(repository, storage, ocr_engine, reader_factory=reader_factory)
+    with pytest.raises(RuntimeError):
+        await processor(FakeJob(data={"documentId": str(document_id)}, attemptsMade=attempts_made))
+
+    state = repository.documents[document_id]
+    assert (state.status == "FAILED") is marks_failed
+    if marks_failed:
+        assert state.error is not None and state.error[0] is DocumentErrorCode.INTERNAL_ERROR
+
+
+async def test_document_without_any_text_is_reported_empty(
+    storage: Path, ocr_engine: RapidOcrEngine
+) -> None:
+    from PIL import Image
+
+    repository = FakeRepository()
+    document_id, path = _setup(repository, storage, DocumentKind.IMAGE, "blank.png")
+    save_image(Image.new("RGB", (600, 400), "white"), path)
+
+    await DocumentProcessor(repository, storage, ocr_engine)(
+        FakeJob(data={"documentId": str(document_id)})
+    )
+
+    error = repository.documents[document_id].error
+    assert error is not None and error[0] is DocumentErrorCode.EMPTY_DOCUMENT
+
+
+async def test_rejects_unknown_job_names(storage: Path, ocr_engine: RapidOcrEngine) -> None:
+    processor = DocumentProcessor(FakeRepository(), storage, ocr_engine)
     with pytest.raises(UnknownJobError):
-        await process_document(FakeJob(data={"documentId": DOCUMENT_ID}, name="something-else"))
+        await processor(FakeJob(data={"documentId": str(uuid4())}, name="something-else"))
+
+
+async def test_rejects_invalid_payloads(storage: Path, ocr_engine: RapidOcrEngine) -> None:
+    processor = DocumentProcessor(FakeRepository(), storage, ocr_engine)
+    with pytest.raises(UnknownJobError):
+        await processor(FakeJob(data={"documentId": "not-a-uuid"}))
+
+
+async def test_rejects_jobs_for_unknown_documents(
+    storage: Path, ocr_engine: RapidOcrEngine
+) -> None:
+    processor = DocumentProcessor(FakeRepository(), storage, ocr_engine)
+    with pytest.raises(UnknownJobError):
+        await processor(FakeJob(data={"documentId": str(uuid4())}))
+
+
+class BrokenHistoryRepository(FakeRepository):
+    async def add_event(self, *args: object, **kwargs: object) -> None:
+        raise ConnectionError("events table unavailable")
+
+
+async def test_failing_history_writes_never_hide_the_outcome(
+    storage: Path, ocr_engine: RapidOcrEngine
+) -> None:
+    repository = BrokenHistoryRepository()
+    document_id, path = _setup(repository, storage, DocumentKind.PDF, "locked.pdf")
+    encrypted_pdf(path)
+
+    result = await DocumentProcessor(repository, storage, ocr_engine)(
+        FakeJob(data={"documentId": str(document_id)})
+    )
+
+    assert result["status"] == "FAILED"
+    assert repository.documents[document_id].status == "FAILED"

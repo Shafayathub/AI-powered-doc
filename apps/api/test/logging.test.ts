@@ -2,8 +2,11 @@ import { Writable } from 'node:stream';
 import request from 'supertest';
 import { describe, expect, it } from 'vitest';
 import { createApp } from '../src/app.js';
+import { createLocalStorage } from '../src/documents/storage.js';
 import { createLogger } from '../src/logger.js';
-import { TEST_API_KEY } from './helpers.js';
+import { InMemoryDocuments, TEST_API_KEY } from './helpers.js';
+import os from 'node:os';
+import path from 'node:path';
 
 describe('request logging', () => {
   it('never writes the API key or auth headers to the log', async () => {
@@ -18,6 +21,13 @@ describe('request logging', () => {
       apiKey: TEST_API_KEY,
       corsOrigin: 'http://localhost:3000',
       healthChecks: [],
+      documents: {
+        repository: new InMemoryDocuments(),
+        queue: new InMemoryDocuments(),
+        storage: await createLocalStorage(path.join(os.tmpdir(), 'doc-intel-logging-test')),
+        maxUploadBytes: 1024,
+        maxFilesPerUpload: 1,
+      },
       logger: createLogger('info', sink),
     });
 

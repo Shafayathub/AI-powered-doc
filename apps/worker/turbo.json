@@ -1,9 +1,15 @@
 {
   "$schema": "https://turborepo.dev/schema.json",
-  "extends": ["//"],
+  "extends": [
+    "//"
+  ],
   "tasks": {
     "test": {
-      "inputs": ["$TURBO_DEFAULT$", "$TURBO_ROOT$/packages/shared/src/queues.ts"]
+      "inputs": [
+        "$TURBO_DEFAULT$",
+        "$TURBO_ROOT$/packages/shared/src/queues.ts",
+        "$TURBO_ROOT$/packages/shared/src/documents.ts"
+      ]
     }
   }
 }

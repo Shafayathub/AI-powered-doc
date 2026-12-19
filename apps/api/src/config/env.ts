@@ -12,6 +12,9 @@ const envSchema = z.object({
     .url()
     .default('http://localhost:3000')
     .transform((url) => new URL(url).origin),
+  STORAGE_DIR: z.string().min(1).default('./storage'),
+  MAX_UPLOAD_MB: z.coerce.number().int().positive().max(1024).default(200),
+  MAX_FILES_PER_UPLOAD: z.coerce.number().int().positive().max(100).default(20),
   DATABASE_URL: z.url(),
   REDIS_URL: z.url(),
 });

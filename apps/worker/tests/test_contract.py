@@ -4,9 +4,13 @@ import re
 from pathlib import Path
 
 from worker.config import DOCUMENTS_QUEUE, PROCESS_DOCUMENT_JOB
+from worker.errors import DocumentErrorCode
+from worker.extraction.types import DocumentKind
 from worker.jobs import DocumentJob
 
-QUEUES_TS = Path(__file__).resolve().parents[3] / "packages" / "shared" / "src" / "queues.ts"
+SHARED_SRC = Path(__file__).resolve().parents[3] / "packages" / "shared" / "src"
+QUEUES_TS = SHARED_SRC / "queues.ts"
+DOCUMENTS_TS = SHARED_SRC / "documents.ts"
 
 
 def _ts_source() -> str:
@@ -27,3 +31,20 @@ def test_payload_fields_match_shared_contract() -> None:
     ts_fields = set(re.findall(r"(\w+):", schema.group("body")))
     py_fields = {field.alias or name for name, field in DocumentJob.model_fields.items()}
     assert ts_fields == py_fields
+
+
+def _documents_source() -> str:
+    return DOCUMENTS_TS.read_text(encoding="utf-8")
+
+
+def test_error_codes_match_shared_contract() -> None:
+    block = re.search(r"DOCUMENT_ERROR_CODES = \{(?P<body>.*?)\}", _documents_source(), re.S)
+    assert block is not None
+    ts_codes = set(re.findall(r"'([A-Z_]+)'", block.group("body")))
+    assert ts_codes == {code.value for code in DocumentErrorCode}
+
+
+def test_document_kinds_match_shared_contract() -> None:
+    block = re.search(r"DOCUMENT_KINDS = \[(?P<body>.*?)\]", _documents_source(), re.S)
+    assert block is not None
+    assert set(re.findall(r"'([A-Z_]+)'", block.group("body"))) == {k.value for k in DocumentKind}

@@ -5,16 +5,24 @@ import { pinoHttp } from 'pino-http';
 import type { Logger } from 'pino';
 import { requireApiKey } from './middleware/api-key.js';
 import { errorHandler, notFoundHandler } from './middleware/errors.js';
+import { createDocumentsRouter, type DocumentsRouterOptions } from './routes/documents.js';
 import { createHealthRouter, type HealthCheck } from './routes/health.js';
 
 export interface AppOptions {
   apiKey: string;
   corsOrigin: string;
   healthChecks: readonly HealthCheck[];
+  documents: DocumentsRouterOptions;
   logger: Logger;
 }
 
-export function createApp({ apiKey, corsOrigin, healthChecks, logger }: AppOptions): Express {
+export function createApp({
+  apiKey,
+  corsOrigin,
+  healthChecks,
+  documents,
+  logger,
+}: AppOptions): Express {
   const app = express();
 
   app.disable('x-powered-by');
@@ -27,6 +35,7 @@ export function createApp({ apiKey, corsOrigin, healthChecks, logger }: AppOptio
 
   const v1 = express.Router();
   v1.use(requireApiKey(apiKey));
+  v1.use(createDocumentsRouter(documents));
   app.use('/api/v1', v1);
 
   app.use(notFoundHandler);

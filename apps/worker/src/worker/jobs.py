@@ -1,15 +1,32 @@
+import asyncio
+import contextlib
 import logging
+import time
+from collections import Counter
+from collections.abc import Callable, Iterator
+from pathlib import Path
 from typing import Any, Protocol
 from uuid import UUID
 
+from bullmq import UnrecoverableError
 from pydantic import BaseModel, ConfigDict, Field
 
 from worker.config import PROCESS_DOCUMENT_JOB
+from worker.errors import DocumentErrorCode, DocumentProcessingError
+from worker.extraction.ocr import OcrEngine
+from worker.extraction.pipeline import open_reader
+from worker.extraction.text import meaningful_length
+from worker.extraction.types import DocumentKind, DocumentReader, ExtractedPage
+from worker.repository import DocumentRepository
+from worker.storage import resolve_storage_path
 
 logger = logging.getLogger(__name__)
 
+EXTRACTION_STAGE = "text_extraction"
+_END = object()
 
-class UnknownJobError(ValueError):
+
+class UnknownJobError(UnrecoverableError):  # type: ignore[misc]  # bullmq ships no types
     pass
 
 
@@ -25,12 +42,121 @@ class JobLike(Protocol):
     id: str | None
     name: str
     data: dict[str, Any]
+    attemptsMade: int
+    opts: dict[str, Any]
 
 
-async def process_document(job: JobLike, _token: str | None = None) -> dict[str, str]:
-    if job.name != PROCESS_DOCUMENT_JOB:
-        raise UnknownJobError(f"Unexpected job name {job.name!r} on the documents queue")
-    payload = DocumentJob.model_validate(job.data)
-    logger.info("Received document job %s for document %s", job.id, payload.document_id)
-    # Processing pipeline (parse -> OCR -> extract -> validate) arrives in later milestones.
-    return {"documentId": str(payload.document_id), "status": "accepted"}
+ReaderFactory = Callable[[Path, DocumentKind], DocumentReader]
+
+
+def _is_final_attempt(job: JobLike) -> bool:
+    return job.attemptsMade + 1 >= int(job.opts.get("attempts") or 1)
+
+
+def _summarise(pages: Counter[str], total: int) -> str:
+    methods = ", ".join(f"{count} {method.lower()}" for method, count in sorted(pages.items()))
+    return f"{total} page(s) extracted ({methods})"
+
+
+class DocumentProcessor:
+    """Turns an uploaded file into per-page text and tables, recording progress as it goes."""
+
+    def __init__(
+        self,
+        repository: DocumentRepository,
+        storage_dir: Path,
+        engine: OcrEngine,
+        ocr_dpi: int = 200,
+        reader_factory: ReaderFactory | None = None,
+    ) -> None:
+        self._repository = repository
+        self._storage_dir = storage_dir
+        self._open_reader: ReaderFactory = reader_factory or (
+            lambda path, kind: open_reader(path, kind, engine, ocr_dpi)
+        )
+
+    async def __call__(self, job: JobLike, _token: str | None = None) -> dict[str, Any]:
+        if job.name != PROCESS_DOCUMENT_JOB:
+            raise UnknownJobError(f"Unexpected job name {job.name!r} on the documents queue")
+        try:
+            payload = DocumentJob.model_validate(job.data)
+        except ValueError as error:
+            raise UnknownJobError(f"Invalid job payload: {error}") from error
+
+        document = await self._repository.get_document(payload.document_id)
+        if document is None:
+            raise UnknownJobError(f"Document {payload.document_id} does not exist")
+
+        document_id = document.id
+        started = time.perf_counter()
+
+        def elapsed_ms() -> int:
+            return round((time.perf_counter() - started) * 1000)
+
+        try:
+            await self._repository.start_processing(document_id)
+            await self._record_event(document_id, "STARTED")
+            path = resolve_storage_path(self._storage_dir, document.storage_key)
+            summary = await self._extract(document_id, path, document.kind)
+        except DocumentProcessingError as error:
+            logger.info("Document %s failed: %s (%s)", document_id, error.message, error.code)
+            await self._repository.fail(document_id, error.code, error.message)
+            await self._record_event(
+                document_id, "FAILED", f"{error.code}: {error.message}", elapsed_ms()
+            )
+            return {"documentId": str(document_id), "status": "FAILED", "errorCode": error.code}
+        except Exception as error:
+            logger.exception("Unexpected error processing document %s", document_id)
+            if _is_final_attempt(job):
+                with contextlib.suppress(Exception):
+                    await self._repository.fail(
+                        document_id,
+                        DocumentErrorCode.INTERNAL_ERROR,
+                        "Processing failed after several attempts. It can be retried later.",
+                    )
+            await self._record_event(
+                document_id, "FAILED", f"Unexpected error: {type(error).__name__}", elapsed_ms()
+            )
+            raise
+
+        await self._repository.complete(document_id)
+        await self._record_event(document_id, "SUCCEEDED", summary, elapsed_ms())
+        return {"documentId": str(document_id), "status": "COMPLETED"}
+
+    async def _record_event(
+        self,
+        document_id: UUID,
+        status: str,
+        message: str | None = None,
+        duration_ms: int | None = None,
+    ) -> None:
+        # History is best-effort: failing to record it must never change the outcome.
+        try:
+            await self._repository.add_event(
+                document_id, EXTRACTION_STAGE, status, message, duration_ms
+            )
+        except Exception:
+            logger.warning("Could not record %s event for %s", status, document_id, exc_info=True)
+
+    async def _extract(self, document_id: UUID, path: Path, kind: DocumentKind) -> str:
+        # Parsing and OCR are CPU-bound; running them in a thread keeps the event loop free
+        # so BullMQ can keep renewing the job lock during long documents.
+        reader = await asyncio.to_thread(self._open_reader, path, kind)
+        try:
+            await self._repository.set_page_count(document_id, reader.page_count)
+            pages: Iterator[ExtractedPage] = reader.pages()
+            methods: Counter[str] = Counter()
+            text_chars = 0
+            while (page := await asyncio.to_thread(next, pages, _END)) is not _END:
+                assert isinstance(page, ExtractedPage)
+                await self._repository.save_page(document_id, page)
+                methods[page.method.value] += 1
+                text_chars += meaningful_length(page.text)
+        finally:
+            await asyncio.to_thread(reader.close)
+
+        if text_chars == 0:
+            raise DocumentProcessingError(
+                DocumentErrorCode.EMPTY_DOCUMENT, "No readable text was found in the document."
+            )
+        return _summarise(methods, sum(methods.values()))
