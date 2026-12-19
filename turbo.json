@@ -1,0 +1,49 @@
+{
+  "$schema": "https://turborepo.dev/schema.json",
+  "ui": "tui",
+  "globalPassThroughEnv": [
+    "NODE_ENV",
+    "LOG_LEVEL",
+    "DATABASE_URL",
+    "REDIS_URL",
+    "API_PORT",
+    "API_KEY",
+    "API_URL",
+    "CORS_ORIGIN",
+    "MAX_UPLOAD_MB",
+    "UPLOAD_DIR",
+    "WORKER_CONCURRENCY",
+    "OPENROUTER_API_KEY",
+    "OPENROUTER_MODEL",
+    "GEMINI_API_KEY",
+    "UV_LINK_MODE"
+  ],
+  "tasks": {
+    "db:generate": {
+      "description": "Generates the Prisma client from the schema",
+      "inputs": ["prisma/schema.prisma", "prisma.config.ts"],
+      "outputs": ["src/generated/**"]
+    },
+    "build": {
+      "description": "Compiles every package for production",
+      "dependsOn": ["^build", "db:generate"],
+      "outputs": ["dist/**", ".next/**", "!.next/cache/**", "!.next/dev/**"]
+    },
+    "typecheck": {
+      "dependsOn": ["^build", "db:generate"]
+    },
+    "lint": {
+      "dependsOn": ["^build"]
+    },
+    "test": {
+      "dependsOn": ["^build", "db:generate"],
+      "outputs": ["coverage/**"]
+    },
+    "dev": {
+      "description": "Runs web, API and worker in watch mode",
+      "dependsOn": ["^build", "db:generate"],
+      "cache": false,
+      "persistent": true
+    }
+  }
+}

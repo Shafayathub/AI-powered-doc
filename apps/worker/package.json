@@ -1,0 +1,11 @@
+{
+  "name": "@repo/worker",
+  "version": "0.0.0",
+  "private": true,
+  "scripts": {
+    "dev": "uv run --env-file ../../.env watchfiles worker.__main__.run src",
+    "lint": "uv run ruff check .",
+    "typecheck": "uv run mypy src",
+    "test": "uv run pytest"
+  }
+}

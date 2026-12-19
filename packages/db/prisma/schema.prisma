@@ -1,0 +1,31 @@
+generator client {
+  provider = "prisma-client"
+  output   = "../src/generated/prisma"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+enum DocumentStatus {
+  QUEUED
+  PROCESSING
+  COMPLETED
+  NEEDS_REVIEW
+  FAILED
+}
+
+model Document {
+  id           String         @id @default(uuid()) @db.Uuid
+  originalName String
+  mimeType     String
+  sizeBytes    Int
+  sha256       String
+  storagePath  String
+  status       DocumentStatus @default(QUEUED)
+  createdAt    DateTime       @default(now())
+  updatedAt    DateTime       @updatedAt
+
+  @@index([status])
+  @@index([sha256])
+}
