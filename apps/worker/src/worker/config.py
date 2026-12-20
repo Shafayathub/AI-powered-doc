@@ -3,6 +3,7 @@ import os
 from collections.abc import Mapping
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Literal
 from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 
 # Contract with packages/shared/src/queues.ts (enforced by tests/test_contract.py).
@@ -25,6 +26,26 @@ _LOG_LEVELS = {
 }
 
 
+DEFAULT_MODELS = {"gemini": "gemini-3.5-flash-lite", "openrouter": "z-ai/glm-5.3:free"}
+# Requests per UTC day we allow ourselves. OpenRouter's free tier is about 50 a day without
+# credits; Gemini's free limits vary by model, so this is a conservative default.
+DEFAULT_DAILY_LIMITS = {"gemini": 500, "openrouter": 45}
+_DAILY_LIMIT_VARS = {"gemini": "GEMINI_DAILY_LIMIT", "openrouter": "OPENROUTER_DAILY_LIMIT"}
+_API_KEY_VARS = {"gemini": "GEMINI_API_KEY", "openrouter": "OPENROUTER_API_KEY"}
+_MODEL_VARS = {"gemini": "GEMINI_MODEL", "openrouter": "OPENROUTER_MODEL"}
+
+
+@dataclass(frozen=True)
+class LlmProviderSettings:
+    name: Literal["gemini", "openrouter"]
+    api_key: str
+    model: str
+    daily_limit: int = 0
+
+    def __repr__(self) -> str:  # never print the key
+        return f"LlmProviderSettings(name={self.name!r}, model={self.model!r})"
+
+
 @dataclass(frozen=True)
 class Settings:
     redis_url: str
@@ -33,6 +54,9 @@ class Settings:
     concurrency: int
     ocr_dpi: int
     log_level: int
+    llm_providers: tuple[LlmProviderSettings, ...] = ()
+    llm_requests_per_minute: int = 10
+    llm_max_calls_per_document: int = 50
 
 
 def parse_log_level(value: str) -> int:
@@ -61,6 +85,23 @@ def _required(env: Mapping[str, str], name: str) -> str:
     return value
 
 
+def parse_llm_providers(env: Mapping[str, str]) -> tuple[LlmProviderSettings, ...]:
+    """Providers in LLM_PROVIDERS order; those without an API key are skipped."""
+    providers: list[LlmProviderSettings] = []
+    for raw in env.get("LLM_PROVIDERS", "gemini,openrouter").split(","):
+        name = raw.strip().lower()
+        if not name:
+            continue
+        if name not in DEFAULT_MODELS:
+            raise RuntimeError(f"Unsupported LLM provider in LLM_PROVIDERS: {name!r}")
+        key = env.get(_API_KEY_VARS[name], "").strip()
+        if key:
+            model = env.get(_MODEL_VARS[name], "").strip() or DEFAULT_MODELS[name]
+            limit = int(env.get(_DAILY_LIMIT_VARS[name], "") or DEFAULT_DAILY_LIMITS[name])
+            providers.append(LlmProviderSettings(name, key, model, limit))  # type: ignore[arg-type]
+    return tuple(providers)
+
+
 def load_settings(environ: Mapping[str, str] | None = None) -> Settings:
     env = os.environ if environ is None else environ
     return Settings(
@@ -70,4 +111,7 @@ def load_settings(environ: Mapping[str, str] | None = None) -> Settings:
         concurrency=int(env.get("WORKER_CONCURRENCY", "2")),
         ocr_dpi=int(env.get("OCR_DPI", "200")),
         log_level=parse_log_level(env.get("LOG_LEVEL", "info")),
+        llm_providers=parse_llm_providers(env),
+        llm_requests_per_minute=int(env.get("LLM_REQUESTS_PER_MINUTE", "10")),
+        llm_max_calls_per_document=int(env.get("LLM_MAX_CALLS_PER_DOCUMENT", "50")),
     )

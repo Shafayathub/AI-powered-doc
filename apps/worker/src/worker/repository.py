@@ -1,5 +1,5 @@
 from dataclasses import dataclass
-from typing import Protocol
+from typing import Any, Protocol
 from uuid import UUID
 
 from psycopg.types.json import Jsonb
@@ -7,6 +7,9 @@ from psycopg_pool import AsyncConnectionPool
 
 from worker.errors import DocumentErrorCode
 from worker.extraction.types import DocumentKind, ExtractedPage
+from worker.invoices.schema import INVOICE_FIELDS, InvoiceRecord, camel
+from worker.invoices.segments import SourcePage
+from worker.llm.client import CachedResponse
 
 
 @dataclass(frozen=True)
@@ -64,6 +67,7 @@ class PostgresDocumentRepository:
     async def start_processing(self, document_id: UUID) -> None:
         async with self._pool.connection() as conn, conn.transaction():
             await conn.execute("DELETE FROM document_pages WHERE document_id = %s", (document_id,))
+            await conn.execute("DELETE FROM invoices WHERE document_id = %s", (document_id,))
             await conn.execute(
                 """
                 UPDATE documents
@@ -119,7 +123,8 @@ class PostgresDocumentRepository:
             await conn.execute(
                 """
                 UPDATE documents
-                SET status = 'COMPLETED', processing_completed_at = now(), updated_at = now()
+                SET status = 'COMPLETED', processing_completed_at = now(), updated_at = now(),
+                    error_code = NULL, error_message = NULL
                 WHERE id = %s
                 """,
                 (document_id,),
@@ -154,6 +159,106 @@ class PostgresDocumentRepository:
                 (document_id, stage, status, message, duration_ms),
             )
 
+    async def load_source_pages(self, document_id: UUID) -> list[SourcePage]:
+        async with self._pool.connection() as conn:
+            cursor = await conn.execute(
+                """
+                SELECT page_number, text, sheet_name, table_data, warnings FROM document_pages
+                WHERE document_id = %s ORDER BY page_number
+                """,
+                (document_id,),
+            )
+            rows = await cursor.fetchall()
+        return [
+            SourcePage(
+                page_number=row[0],
+                text=row[1],
+                sheet_name=row[2],
+                table_rows=(row[3] or {}).get("rows") if row[3] else None,
+                warnings=tuple(row[4] or ()),
+            )
+            for row in rows
+        ]
+
+    async def replace_invoices(self, document_id: UUID, invoices: list[InvoiceRecord]) -> None:
+        columns = ", ".join(INVOICE_FIELDS)
+        placeholders = ", ".join(["%s"] * len(INVOICE_FIELDS))
+        sql = f"""
+            INSERT INTO invoices
+              (document_id, sequence, page_start, page_end, sheet_name, source_rows, method,
+               model, {columns}, line_items, field_status, warnings)
+            VALUES (%s, %s, %s, %s, %s, %s, %s::"ExtractionMethod", %s, {placeholders},
+                    %s, %s, %s)
+        """
+        params = [
+            (
+                document_id,
+                record.sequence,
+                record.page_start,
+                record.page_end,
+                record.sheet_name,
+                record.source_rows,
+                record.method.value,
+                record.model,
+                *(record.fields.values.get(name) for name in INVOICE_FIELDS),
+                Jsonb([item.to_json() for item in record.fields.line_items]),
+                Jsonb({camel(k): v.to_json() for k, v in record.fields.status.items()}),
+                record.fields.warnings,
+            )
+            for record in invoices
+        ]
+        async with self._pool.connection() as conn, conn.transaction():
+            await conn.execute("DELETE FROM invoices WHERE document_id = %s", (document_id,))
+            if params:
+                async with conn.cursor() as cursor:
+                    await cursor.executemany(sql, params)
+
+    async def touch(self, document_id: UUID) -> None:
+        async with self._pool.connection() as conn:
+            await conn.execute(
+                "UPDATE documents SET updated_at = now() WHERE id = %s AND status = 'PROCESSING'",
+                (document_id,),
+            )
+
+    async def get_llm_response(self, cache_key: str) -> CachedResponse | None:
+        async with self._pool.connection() as conn:
+            cursor = await conn.execute(
+                "SELECT provider, model, response FROM llm_responses WHERE cache_key = %s",
+                (cache_key,),
+            )
+            row = await cursor.fetchone()
+        return CachedResponse(row[0], row[1], row[2]) if row else None
+
+    async def put_llm_response(
+        self,
+        cache_key: str,
+        provider: str,
+        model: str,
+        data: dict[str, Any],
+        prompt_tokens: int | None,
+        completion_tokens: int | None,
+        latency_ms: int | None,
+    ) -> None:
+        async with self._pool.connection() as conn:
+            await conn.execute(
+                """
+                INSERT INTO llm_responses
+                  (cache_key, provider, model, response, prompt_tokens, completion_tokens,
+                   latency_ms)
+                VALUES (%s, %s, %s, %s, %s, %s, %s)
+                ON CONFLICT (cache_key) DO NOTHING
+                """,
+                (
+                    cache_key,
+                    provider,
+                    model,
+                    Jsonb(data),
+                    prompt_tokens,
+                    completion_tokens,
+                    latency_ms,
+                ),
+            )
+
     async def fail_stalled(self, older_than_seconds: int) -> list[UUID]:
         """Fails documents stuck in PROCESSING whose progress stopped (e.g. worker crash)."""
         async with self._pool.connection() as conn, conn.transaction():
@@ -173,7 +278,7 @@ class PostgresDocumentRepository:
                 await conn.execute(
                     """
                     INSERT INTO processing_events (document_id, stage, status, message)
-                    VALUES (%s, 'text_extraction', 'FAILED'::"EventStatus", %s)
+                    VALUES (%s, 'processing', 'FAILED'::"EventStatus", %s)
                     """,
                     (document_id, STALLED_MESSAGE),
                 )

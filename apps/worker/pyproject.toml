@@ -6,6 +6,7 @@ requires-python = ">=3.12,<3.14"
 dependencies = [
   "bullmq>=3.7,<4",
   "charset-normalizer>=3.4",
+  "httpx>=0.28,<1",
   "onnxruntime>=1.20",
   "opencv-python-headless>=4.10",
   "openpyxl>=3.1,<4",

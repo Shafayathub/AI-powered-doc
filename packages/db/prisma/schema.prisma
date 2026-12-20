@@ -37,6 +37,13 @@ enum EventStatus {
   FAILED
 }
 
+/// How an invoice's fields were obtained.
+enum ExtractionMethod {
+  LLM // language model, every value checked against the source text
+  RULES // label patterns, used when no model is available or the budget is spent
+  TABLE // spreadsheet columns mapped to invoice fields
+}
+
 model Document {
   id                    String            @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
   originalName          String            @map("original_name")
@@ -56,6 +63,7 @@ model Document {
   updatedAt             DateTime          @default(now()) @updatedAt @map("updated_at")
   pages                 DocumentPage[]
   events                ProcessingEvent[]
+  invoices              Invoice[]
 
   @@index([status])
   @@index([sha256])
@@ -92,4 +100,60 @@ model ProcessingEvent {
 
   @@index([documentId, createdAt])
   @@map("processing_events")
+}
+
+/// One invoice found in a document. A document can hold many (e.g. a batch PDF or a ledger).
+model Invoice {
+  id              String           @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  documentId      String           @map("document_id") @db.Uuid
+  document        Document         @relation(fields: [documentId], references: [id], onDelete: Cascade)
+  /// Order within the document, starting at 1.
+  sequence        Int
+  pageStart       Int?             @map("page_start")
+  pageEnd         Int?             @map("page_end")
+  sheetName       String?          @map("sheet_name")
+  /// 1-based spreadsheet rows the invoice came from.
+  sourceRows      Int[]            @default([]) @map("source_rows")
+  method          ExtractionMethod
+  /// provider/model that produced the values, when method is LLM.
+  model           String?
+  invoiceNumber   String?          @map("invoice_number")
+  invoiceDate     DateTime?        @map("invoice_date") @db.Date
+  dueDate         DateTime?        @map("due_date") @db.Date
+  supplierName    String?          @map("supplier_name")
+  supplierAddress String?          @map("supplier_address")
+  supplierTaxId   String?          @map("supplier_tax_id")
+  customerName    String?          @map("customer_name")
+  customerAddress String?          @map("customer_address")
+  poNumber        String?          @map("po_number")
+  currency        String?          @db.Char(3)
+  subtotal        Decimal?         @db.Decimal(18, 4)
+  taxAmount       Decimal?         @map("tax_amount") @db.Decimal(18, 4)
+  totalAmount     Decimal?         @map("total_amount") @db.Decimal(18, 4)
+  /// [{description, quantity, unitPrice, amount}], amounts as strings.
+  lineItems       Json             @default("[]") @map("line_items")
+  /// Per field: {status: extracted|missing|rejected|ambiguous, source, rejectedValue?, candidates?}.
+  fieldStatus     Json             @default("{}") @map("field_status")
+  warnings        String[]         @default([])
+  createdAt       DateTime         @default(now()) @map("created_at")
+  updatedAt       DateTime         @default(now()) @updatedAt @map("updated_at")
+
+  @@unique([documentId, sequence])
+  @@index([invoiceNumber])
+  @@index([supplierName])
+  @@map("invoices")
+}
+
+/// Cached model responses, keyed by prompt version and input, so reprocessing costs no quota.
+model LlmResponse {
+  cacheKey         String   @id @map("cache_key")
+  provider         String
+  model            String
+  response         Json
+  promptTokens     Int?     @map("prompt_tokens")
+  completionTokens Int?     @map("completion_tokens")
+  latencyMs        Int?     @map("latency_ms")
+  createdAt        DateTime @default(now()) @map("created_at")
+
+  @@map("llm_responses")
 }

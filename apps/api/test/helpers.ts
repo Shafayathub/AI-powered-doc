@@ -7,6 +7,7 @@ import { createLocalStorage, type FileStorage } from '../src/documents/storage.j
 import type {
   DocumentDetails,
   DocumentPageRecord,
+  InvoiceRecord,
   DocumentQueue,
   DocumentRepository,
   NewDocument,
@@ -19,6 +20,7 @@ export class InMemoryDocuments implements DocumentRepository, DocumentQueue {
   readonly created: NewDocument[] = [];
   readonly enqueued: string[] = [];
   readonly pages = new Map<string, DocumentPageRecord[]>();
+  readonly invoices = new Map<string, InvoiceRecord[]>();
   failEnqueue = false;
 
   async create(document: NewDocument): Promise<void> {
@@ -44,12 +46,18 @@ export class InMemoryDocuments implements DocumentRepository, DocumentQueue {
       createdAt: new Date(0),
       processingStartedAt: null,
       processingCompletedAt: null,
+      invoiceCount: this.invoices.get(id)?.length ?? 0,
       events: [],
     };
   }
 
   async listPages(id: string, offset: number, limit: number) {
     const all = this.pages.get(id) ?? [];
+    return { total: all.length, items: all.slice(offset, offset + limit) };
+  }
+
+  async listInvoices(id: string, offset: number, limit: number) {
+    const all = this.invoices.get(id) ?? [];
     return { total: all.length, items: all.slice(offset, offset + limit) };
   }
 

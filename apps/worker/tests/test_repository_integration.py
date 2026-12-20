@@ -171,3 +171,111 @@ async def test_sweeper_fails_documents_whose_progress_stopped(pool: AsyncConnect
     finally:
         await _cleanup(pool, stalled)
         await _cleanup(pool, active)
+
+
+async def test_invoices_round_trip_and_reprocessing_clears_them(pool: AsyncConnectionPool) -> None:
+    from datetime import date
+    from decimal import Decimal
+
+    from worker.invoices.grounding import ground_invoice
+    from worker.invoices.schema import ExtractionMethod, FieldSource, InvoiceRecord
+    from worker.invoices.segments import SourcePage  # noqa: F401  (documents the page type)
+
+    text = (
+        "ACME\nInvoice No INV-9\nDate: 3 April 2024\nDue: 03/05/2024\n"
+        "Total: 1,200.50 EUR\nWidget 2 600.25 1,200.50"
+    )
+    fields = ground_invoice(
+        {
+            "invoice_number": "INV-9",
+            "invoice_date": "2024-04-03",
+            "due_date": "2024-05-03",
+            "total_amount": 1200.5,
+            "currency": "EUR",
+            "line_items": [
+                {"description": "Widget", "quantity": 2, "unit_price": 600.25, "amount": 1200.5}
+            ],
+        },
+        text,
+        FieldSource.LLM,
+    )
+    document_id = await _insert_document(pool, "PDF", "documents/x.pdf")
+    repository = PostgresDocumentRepository(pool)
+    try:
+        record = InvoiceRecord(ExtractionMethod.LLM, fields, "gemini/m", 1, 1, sequence=1)
+        await repository.replace_invoices(document_id, [record])
+        await repository.replace_invoices(document_id, [record])  # idempotent
+
+        async with pool.connection() as conn:
+            rows = await (
+                await conn.execute(
+                    "SELECT invoice_number, invoice_date, total_amount, currency, method, model, "
+                    "line_items, field_status, warnings FROM invoices WHERE document_id = %s",
+                    (document_id,),
+                )
+            ).fetchall()
+        [row] = rows
+        assert row[:6] == (
+            "INV-9",
+            date(2024, 4, 3),
+            Decimal("1200.5000"),
+            "EUR",
+            "LLM",
+            "gemini/m",
+        )
+        assert row[6] == [
+            {"description": "Widget", "quantity": "2", "unitPrice": "600.25", "amount": "1200.5"}
+        ]
+        assert row[7]["invoiceNumber"] == {"status": "extracted", "source": "llm"}
+        assert row[7]["dueDate"] == {
+            "status": "ambiguous",
+            "source": "llm",
+            "candidates": ["2024-05-03", "2024-03-05"],
+        }
+        assert row[8] == []
+
+        await repository.start_processing(document_id)
+        async with pool.connection() as conn:
+            left = await (
+                await conn.execute(
+                    "SELECT count(*) FROM invoices WHERE document_id = %s", (document_id,)
+                )
+            ).fetchone()
+        assert left == (0,)
+    finally:
+        await _cleanup(pool, document_id)
+
+
+async def test_model_responses_are_cached(pool: AsyncConnectionPool) -> None:
+    repository = PostgresDocumentRepository(pool)
+    key = f"test-{uuid4()}"
+    try:
+        assert await repository.get_llm_response(key) is None
+        await repository.put_llm_response(key, "gemini", "m", {"invoices": []}, 10, 5, 120)
+        await repository.put_llm_response(key, "other", "m2", {"x": 1}, None, None, None)
+        cached = await repository.get_llm_response(key)
+        assert cached is not None
+        assert (cached.provider, cached.model, cached.data) == ("gemini", "m", {"invoices": []})
+    finally:
+        async with pool.connection() as conn:
+            await conn.execute("DELETE FROM llm_responses WHERE cache_key = %s", (key,))
+
+
+async def test_pages_load_back_with_their_tables(
+    pool: AsyncConnectionPool, tmp_path: Path, ocr_engine: RapidOcrEngine
+) -> None:
+    from .factories import xlsx_workbook
+
+    (tmp_path / "documents").mkdir()
+    key = f"documents/{uuid4()}.xlsx"
+    xlsx_workbook(tmp_path / key)
+    document_id = await _insert_document(pool, "SPREADSHEET", key)
+    try:
+        processor = DocumentProcessor(PostgresDocumentRepository(pool), tmp_path, ocr_engine)
+        await processor(FakeJob(data={"documentId": str(document_id)}))
+        pages = await PostgresDocumentRepository(pool).load_source_pages(document_id)
+        assert pages[0].sheet_name == "Invoices"
+        assert pages[0].table_rows is not None
+        assert pages[0].table_rows[0][0] == "invoice_number"
+    finally:
+        await _cleanup(pool, document_id)

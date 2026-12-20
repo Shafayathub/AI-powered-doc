@@ -94,5 +94,13 @@ export function createDocumentsRouter(options: DocumentsRouterOptions): Router {
     res.json({ ...page, offset, limit });
   });
 
+  router.get('/documents/:id/invoices', async (req, res) => {
+    const { id } = parseOrThrow(idParamsSchema, req.params, 'document id');
+    const { offset, limit } = parseOrThrow(pageQuerySchema, req.query, 'pagination parameters');
+    if (!(await repository.findById(id))) throw new HttpError(404, 'Document not found');
+    const page = await repository.listInvoices(id, offset, limit);
+    res.json({ ...page, offset, limit });
+  });
+
   return router;
 }

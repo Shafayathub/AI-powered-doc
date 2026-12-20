@@ -48,3 +48,26 @@ def test_document_kinds_match_shared_contract() -> None:
     block = re.search(r"DOCUMENT_KINDS = \[(?P<body>.*?)\]", _documents_source(), re.S)
     assert block is not None
     assert set(re.findall(r"'([A-Z_]+)'", block.group("body"))) == {k.value for k in DocumentKind}
+
+
+INVOICES_TS = SHARED_SRC / "invoices.ts"
+
+
+def _array(name: str) -> list[str]:
+    block = re.search(rf"{name} = \[(?P<body>.*?)\]", INVOICES_TS.read_text(encoding="utf-8"), re.S)
+    assert block is not None, name
+    return re.findall(r"'([A-Za-z_]+)'", block.group("body"))
+
+
+def test_invoice_fields_match_shared_contract() -> None:
+    from worker.invoices.schema import INVOICE_FIELDS, camel
+
+    assert _array("INVOICE_FIELDS") == [camel(name) for name in INVOICE_FIELDS]
+
+
+def test_invoice_enums_match_shared_contract() -> None:
+    from worker.invoices.schema import ExtractionMethod, FieldSource, FieldStatus
+
+    assert _array("EXTRACTION_METHODS") == [m.value for m in ExtractionMethod]
+    assert _array("FIELD_STATUSES") == [s.value for s in FieldStatus]
+    assert _array("FIELD_SOURCES") == [s.value for s in FieldSource]

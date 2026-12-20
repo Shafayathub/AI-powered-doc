@@ -7,9 +7,11 @@ import sys
 from bullmq import Worker
 from psycopg_pool import AsyncConnectionPool
 
-from worker.config import DOCUMENTS_QUEUE, load_settings
+from worker.config import DOCUMENTS_QUEUE, Settings, load_settings
 from worker.extraction.ocr import RapidOcrEngine
+from worker.invoices.extractor import InvoiceExtractor
 from worker.jobs import DocumentProcessor
+from worker.llm.client import PROVIDER_BASE_URLS, LlmClient, ProviderConfig
 from worker.repository import PostgresDocumentRepository
 
 logger = logging.getLogger("worker")
@@ -17,6 +19,26 @@ logger = logging.getLogger("worker")
 # A PROCESSING document whose progress has not moved for this long is treated as abandoned.
 STALL_TIMEOUT_SECONDS = 15 * 60
 SWEEP_INTERVAL_SECONDS = 5 * 60
+
+
+def build_llm_client(settings: Settings, repository: PostgresDocumentRepository) -> LlmClient:
+    providers = [
+        ProviderConfig(
+            name=p.name,
+            base_url=PROVIDER_BASE_URLS[p.name],
+            api_key=p.api_key,
+            model=p.model,
+            requests_per_minute=settings.llm_requests_per_minute,
+            daily_limit=p.daily_limit,
+        )
+        for p in settings.llm_providers
+    ]
+    client = LlmClient(providers, cache=repository)
+    if client.configured:
+        logger.info("Invoice extraction models: %s", client.describe)
+    else:
+        logger.warning("No LLM API key set: invoices will be extracted with rules only")
+    return client
 
 
 async def sweep_stalled_documents(repository: PostgresDocumentRepository) -> None:
@@ -44,6 +66,8 @@ async def main() -> None:
     logging.basicConfig(
         level=settings.log_level, format="%(asctime)s %(levelname)s %(name)s: %(message)s"
     )
+    # httpx logs every request at INFO; keep model calls out of the normal log.
+    logging.getLogger("httpx").setLevel(logging.WARNING)
 
     pool = AsyncConnectionPool(
         settings.database_url,
@@ -56,11 +80,13 @@ async def main() -> None:
     )
     await pool.open(wait=True)
     repository = PostgresDocumentRepository(pool)
+    llm = build_llm_client(settings, repository)
     processor = DocumentProcessor(
         repository,
         settings.storage_dir,
         RapidOcrEngine(),
         settings.ocr_dpi,
+        invoice_extractor=InvoiceExtractor(repository, llm, settings.llm_max_calls_per_document),
     )
     worker = Worker(
         DOCUMENTS_QUEUE,
@@ -83,6 +109,7 @@ async def main() -> None:
         logger.info("Shutting down worker")
         sweeper.cancel()
         await worker.close()
+        await llm.aclose()
         await pool.close()
 
 

@@ -18,7 +18,13 @@
     "UV_LINK_MODE",
     "STORAGE_DIR",
     "MAX_FILES_PER_UPLOAD",
-    "OCR_DPI"
+    "OCR_DPI",
+    "GEMINI_MODEL",
+    "LLM_PROVIDERS",
+    "LLM_REQUESTS_PER_MINUTE",
+    "LLM_MAX_CALLS_PER_DOCUMENT",
+    "GEMINI_DAILY_LIMIT",
+    "OPENROUTER_DAILY_LIMIT"
   ],
   "tasks": {
     "db:generate": {

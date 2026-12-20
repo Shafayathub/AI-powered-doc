@@ -210,3 +210,63 @@ describe('GET /api/v1/documents/:id/pages', () => {
     expect(res.status).toBe(400);
   });
 });
+
+describe('GET /api/v1/documents/:id/invoices', () => {
+  const invoice = (sequence: number) => ({
+    id: `00000000-0000-4000-8000-00000000000${sequence}`,
+    sequence,
+    pageStart: sequence,
+    pageEnd: sequence,
+    sheetName: null,
+    sourceRows: [],
+    method: 'LLM' as const,
+    model: 'gemini/gemini-3.5-flash-lite',
+    invoiceNumber: `INV-${sequence}`,
+    invoiceDate: '2024-03-15',
+    dueDate: null,
+    supplierName: 'ACME Supplies Ltd',
+    supplierAddress: null,
+    supplierTaxId: null,
+    customerName: null,
+    customerAddress: null,
+    poNumber: null,
+    currency: 'USD',
+    subtotal: null,
+    taxAmount: null,
+    totalAmount: '1200.5',
+    lineItems: [],
+    fieldStatus: { dueDate: { status: 'missing' as const } },
+    warnings: [],
+  });
+
+  it('lists the invoices found in a document, in order', async () => {
+    const created = await upload().attach('files', PDF_BYTES, 'invoice.pdf');
+    const id: string = created.body.accepted[0].id;
+    ctx.documents.invoices.set(id, [invoice(1), invoice(2), invoice(3)]);
+
+    const res = await request(ctx.app)
+      .get(`/api/v1/documents/${id}/invoices?offset=1&limit=1`)
+      .set('x-api-key', TEST_API_KEY);
+
+    expect(res.status).toBe(200);
+    expect(res.body).toMatchObject({ total: 3, offset: 1, limit: 1 });
+    expect(res.body.items).toEqual([invoice(2)]);
+  });
+
+  it('reports the invoice count with the document', async () => {
+    const created = await upload().attach('files', PDF_BYTES, 'invoice.pdf');
+    const id: string = created.body.accepted[0].id;
+    ctx.documents.invoices.set(id, [invoice(1), invoice(2)]);
+    const res = await request(ctx.app)
+      .get(`/api/v1/documents/${id}`)
+      .set('x-api-key', TEST_API_KEY);
+    expect(res.body.invoiceCount).toBe(2);
+  });
+
+  it('returns 404 for an unknown document', async () => {
+    const res = await request(ctx.app)
+      .get('/api/v1/documents/00000000-0000-4000-8000-000000000000/invoices')
+      .set('x-api-key', TEST_API_KEY);
+    expect(res.status).toBe(404);
+  });
+});
