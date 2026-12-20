@@ -2,14 +2,18 @@ import { createPrismaClient } from '@repo/db';
 import { QUEUE_NAMES, type DocumentJob } from '@repo/shared';
 import { Queue } from 'bullmq';
 import { Redis } from 'ioredis';
+import type { Logger } from 'pino';
 import type { Env } from '../config/env.js';
 import { resolveFromRepoRoot } from '../config/paths.js';
 import { createLocalStorage, type FileStorage } from '../documents/storage.js';
 import type { DocumentQueue, DocumentRepository, ReviewRepository } from '../documents/types.js';
 import type { HealthCheck } from '../routes/health.js';
+import { createSearchService, type SearchService } from '../search/service.js';
 import { createBullmqDocumentQueue } from './bullmq-document-queue.js';
 import { createPrismaDocumentRepository } from './prisma-document-repository.js';
+import { createHttpQueryEmbedder } from './http-query-embedder.js';
 import { createPrismaReviewRepository } from './prisma-review-repository.js';
+import { createPrismaSearchRepository } from './prisma-search-repository.js';
 
 export interface Dependencies {
   healthChecks: HealthCheck[];
@@ -17,10 +21,11 @@ export interface Dependencies {
   review: ReviewRepository;
   queue: DocumentQueue;
   storage: FileStorage;
+  search: SearchService;
   close: () => Promise<void>;
 }
 
-export async function createDependencies(env: Env): Promise<Dependencies> {
+export async function createDependencies(env: Env, logger: Logger): Promise<Dependencies> {
   const prisma = createPrismaClient(env.DATABASE_URL);
   // Producers should fail fast when Redis is unavailable instead of queueing commands forever.
   const redis = new Redis(env.REDIS_URL, { maxRetriesPerRequest: 1, enableOfflineQueue: false });
@@ -37,6 +42,11 @@ export async function createDependencies(env: Env): Promise<Dependencies> {
     review: createPrismaReviewRepository(prisma, repository),
     queue: createBullmqDocumentQueue(documentQueue),
     storage,
+    search: createSearchService(
+      createPrismaSearchRepository(prisma),
+      createHttpQueryEmbedder(env.EMBEDDING_URL, env.API_KEY),
+      (err) => logger.warn({ err }, 'Query embedding failed; is the worker running?'),
+    ),
     close: async () => {
       await documentQueue.close();
       await Promise.allSettled([redis.quit(), prisma.$disconnect()]);

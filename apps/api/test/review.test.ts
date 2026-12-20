@@ -192,6 +192,7 @@ describe('POST /api/v1/documents/:id/reprocess', () => {
     ctx.documents.failEnqueue = true;
     const res = await api().post(`/documents/${documentId}/reprocess`).send({});
     expect(res.status).toBe(503);
+    expect(res.body.error.message).toMatch(/queue is unavailable/);
     expect(ctx.documents.status(documentId)).toBe('FAILED');
   });
 

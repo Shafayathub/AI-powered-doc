@@ -8,12 +8,15 @@ import { errorHandler, notFoundHandler } from './middleware/errors.js';
 import { createDocumentsRouter, type DocumentsRouterOptions } from './routes/documents.js';
 import { createHealthRouter, type HealthCheck } from './routes/health.js';
 import { createInvoicesRouter } from './routes/invoices.js';
+import { createSearchRouter } from './routes/search.js';
+import type { SearchService } from './search/service.js';
 
 export interface AppOptions {
   apiKey: string;
   corsOrigin: string;
   healthChecks: readonly HealthCheck[];
   documents: DocumentsRouterOptions;
+  search: SearchService;
   logger: Logger;
 }
 
@@ -22,6 +25,7 @@ export function createApp({
   corsOrigin,
   healthChecks,
   documents,
+  search,
   logger,
 }: AppOptions): Express {
   const app = express();
@@ -38,6 +42,7 @@ export function createApp({
   v1.use(requireApiKey(apiKey));
   v1.use(createDocumentsRouter(documents));
   v1.use(createInvoicesRouter({ review: documents.review, queue: documents.queue }));
+  v1.use(createSearchRouter(search));
   app.use('/api/v1', v1);
 
   app.use(notFoundHandler);

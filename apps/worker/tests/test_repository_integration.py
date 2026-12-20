@@ -497,3 +497,173 @@ async def test_approvals_load_and_revalidation_respects_reprocessing(
         assert row == (None,)
     finally:
         await _cleanup(pool, document_id)
+
+
+async def _index_fixture(pool: AsyncConnectionPool) -> tuple[UUID, PostgresDocumentRepository]:
+    """A COMPLETED document with two pages and one invoice."""
+    from worker.extraction.types import ExtractedPage, PageMethod
+    from worker.invoices.grounding import ground_invoice
+    from worker.invoices.schema import ExtractionMethod, FieldSource, InvoiceRecord
+
+    document_id = await _insert_document(pool, "PDF", "documents/search.pdf")
+    repository = PostgresDocumentRepository(pool)
+    await repository.save_page(
+        document_id,
+        ExtractedPage(1, PageMethod.TEXT_LAYER, "Rechnung INV-0042 Müller Bürobedarf Kopierpapier"),
+    )
+    await repository.save_page(
+        document_id, ExtractedPage(2, PageMethod.TEXT_LAYER, "Delivery terms: invoices are due")
+    )
+    text = "Müller Bürobedarf\nInvoice INV-0042\nTotal 201.11 EUR"
+    fields = ground_invoice(
+        {
+            "invoice_number": "INV-0042",
+            "supplier_name": "Müller Bürobedarf",
+            "total_amount": 201.11,
+        },
+        text,
+        FieldSource.LLM,
+    )
+    record = InvoiceRecord(ExtractionMethod.LLM, fields, "gemini/m", 1, 1, sequence=1)
+    await repository.replace_invoices(document_id, [record])
+    async with pool.connection() as conn:
+        await conn.execute(
+            "UPDATE documents SET status = 'COMPLETED' WHERE id = %s", (document_id,)
+        )
+    return document_id, repository
+
+
+async def test_search_index_round_trip(pool: AsyncConnectionPool) -> None:
+    from worker.search.indexer import SearchIndexer
+
+    from .search_fakes import FakeEmbedder, hashed_vector
+
+    document_id, repository = await _index_fixture(pool)
+    try:
+        assert document_id in await repository.find_unindexed_documents(500)
+
+        summary = await SearchIndexer(repository, FakeEmbedder()).run(document_id)
+        summary_again = await SearchIndexer(repository, FakeEmbedder()).run(document_id)
+
+        assert summary.applied and summary.embedded
+        assert (summary.page_chunks, summary.invoice_chunks) == (2, 1)
+        assert summary_again == summary  # replaced, not duplicated
+        assert document_id not in await repository.find_unindexed_documents(500)
+        async with pool.connection() as conn:
+            rows = await (
+                await conn.execute(
+                    "SELECT kind::text, page_number, invoice_id IS NOT NULL, text, "
+                    "vector_dims(embedding), "
+                    "search @@ websearch_to_tsquery('english', 'invoice'), "
+                    "search @@ websearch_to_tsquery('simple', 'bürobedarf') "
+                    "FROM document_chunks c WHERE document_id = %s ORDER BY c.kind, chunk_index",
+                    (document_id,),
+                )
+            ).fetchall()
+            [page_one] = await (
+                await conn.execute(
+                    "SELECT embedding::text FROM document_chunks "
+                    "WHERE document_id = %s AND page_number = 1",
+                    (document_id,),
+                )
+            ).fetchall()
+        assert [row[:3] for row in rows] == [
+            ("PAGE", 1, False),
+            ("PAGE", 2, False),
+            ("INVOICE", None, True),
+        ]
+        assert all(row[4] == 384 for row in rows)
+        # 'english' stemming: "invoices" on page 2 matches the query "invoice".
+        assert [row[5] for row in rows] == [False, True, True]
+        assert [row[6] for row in rows] == [True, False, True]
+        stored = [float(x) for x in page_one[0].strip("[]").split(",")]
+        assert stored == pytest.approx(hashed_vector(rows[0][3]), abs=1e-6)
+
+        # Reprocessing takes the old passages out of search straight away.
+        async with pool.connection() as conn:
+            await conn.execute(
+                "UPDATE documents SET status = 'QUEUED' WHERE id = %s", (document_id,)
+            )
+        assert await repository.start_processing(document_id)
+        async with pool.connection() as conn:
+            [remaining] = await (
+                await conn.execute(
+                    "SELECT count(*) FROM document_chunks WHERE document_id = %s", (document_id,)
+                )
+            ).fetchall()
+        assert remaining == (0,)
+    finally:
+        await _cleanup(pool, document_id)
+
+
+async def test_backfill_query_skips_excluded_documents(pool: AsyncConnectionPool) -> None:
+    document_id, repository = await _index_fixture(pool)
+    try:
+        assert document_id in await repository.find_unindexed_documents(500)
+        assert document_id not in await repository.find_unindexed_documents(
+            500, exclude={document_id}
+        )
+    finally:
+        await _cleanup(pool, document_id)
+
+
+async def test_search_index_write_refuses_stale_or_moved_documents(
+    pool: AsyncConnectionPool,
+) -> None:
+    from worker.search.chunks import Chunk, ChunkKind
+
+    document_id, repository = await _index_fixture(pool)
+    chunk = Chunk(ChunkKind.PAGE, 0, "text", page_number=1)
+    try:
+        source = await repository.load_index_source(document_id, include_pages=False)
+        assert source is not None and source.pages == []
+        versions = {invoice.id: invoice.version for invoice in source.invoices}
+
+        async def write(statuses: tuple[str, ...], versions: dict[UUID, object]) -> bool:
+            return await repository.replace_chunks(
+                document_id,
+                [chunk],
+                [None],
+                kinds=(ChunkKind.PAGE,),
+                statuses=statuses,
+                invoice_versions=versions,
+            )
+
+        assert not await write(("PROCESSING",), versions)
+        assert not await write(("COMPLETED",), {})  # an invoice the indexer never saw
+        async with pool.connection() as conn:
+            await conn.execute(
+                "UPDATE invoices SET updated_at = now() WHERE document_id = %s", (document_id,)
+            )
+        assert not await write(("COMPLETED",), versions)  # a reviewer changed it meanwhile
+        fresh = await repository.load_index_source(document_id, include_pages=False)
+        assert fresh is not None
+        assert await write(("COMPLETED",), {i.id: i.version for i in fresh.invoices})
+        # Unembedded chunks are picked up again by the backfill.
+        assert document_id in await repository.find_unindexed_documents(500)
+    finally:
+        await _cleanup(pool, document_id)
+
+
+MODEL_DIR = REPO_ROOT / "storage" / "models"
+
+
+@pytest.mark.skipif(not MODEL_DIR.is_dir(), reason="embedding model not downloaded")
+def test_real_model_matches_meaning_across_languages() -> None:
+    from worker.search.embedder import EMBEDDING_DIMENSIONS, FastEmbedder
+
+    embedder = FastEmbedder(MODEL_DIR)
+    office_de, consulting, query = embedder.embed(
+        [
+            "Rechnung Müller Bürobedarf: Kopierpapier A4 und Toner",
+            "Consulting hours and travel expenses, Globex Corporation",
+            "office supplies",
+        ]
+    )
+
+    def cosine(a: list[float], b: list[float]) -> float:
+        return sum(x * y for x, y in zip(a, b, strict=True))
+
+    assert len(query) == EMBEDDING_DIMENSIONS
+    assert cosine(query, query) == pytest.approx(1.0, abs=1e-5)
+    assert cosine(query, office_de) > cosine(query, consulting)

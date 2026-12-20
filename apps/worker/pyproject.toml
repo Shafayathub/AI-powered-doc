@@ -4,8 +4,10 @@ version = "0.0.0"
 description = "Background worker: OCR, parsing and AI extraction for the document intelligence system"
 requires-python = ">=3.12,<3.14"
 dependencies = [
+  "aiohttp>=3.14,<4",
   "bullmq>=3.7,<4",
   "charset-normalizer>=3.4",
+  "fastembed>=0.10,<0.11",
   "httpx>=0.28,<1",
   "onnxruntime>=1.20",
   "opencv-python-headless>=4.10",

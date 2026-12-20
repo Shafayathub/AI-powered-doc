@@ -1,8 +1,12 @@
 @import 'tailwindcss';
 
+/* One consistent light theme: dark: utilities only apply under an explicit .dark class. */
+@custom-variant dark (&:where(.dark, .dark *));
+
 :root {
-  --background: #ffffff;
-  --foreground: #171717;
+  --background: #f7f7fb;
+  --foreground: #18181b;
+  color-scheme: only light;
 }
 
 @theme inline {
@@ -12,15 +16,22 @@
   --font-mono: var(--font-geist-mono);
 }
 
-@media (prefers-color-scheme: dark) {
-  :root {
-    --background: #0a0a0a;
-    --foreground: #ededed;
-  }
-}
-
 body {
   background: var(--background);
   color: var(--foreground);
-  font-family: Arial, Helvetica, sans-serif;
+  font-family: var(--font-geist-sans), ui-sans-serif, system-ui, sans-serif;
+}
+
+/* Soft brand glow behind the page content. */
+.app-backdrop {
+  background:
+    radial-gradient(60rem 30rem at 10% -10%, rgb(99 102 241 / 0.12), transparent 60%),
+    radial-gradient(50rem 25rem at 100% 0%, rgb(217 70 239 / 0.1), transparent 60%);
+}
+
+mark {
+  background: rgb(250 204 21 / 0.45);
+  color: inherit;
+  border-radius: 0.25rem;
+  padding: 0 0.15rem;
 }

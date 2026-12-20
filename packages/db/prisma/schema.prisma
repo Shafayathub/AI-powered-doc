@@ -1,10 +1,12 @@
 generator client {
-  provider = "prisma-client"
-  output   = "../src/generated/prisma"
+  provider        = "prisma-client"
+  output          = "../src/generated/prisma"
+  previewFeatures = ["postgresqlExtensions"]
 }
 
 datasource db {
-  provider = "postgresql"
+  provider   = "postgresql"
+  extensions = [vector, pg_trgm]
 }
 
 // Tables use snake_case names so the Python worker can query them directly.
@@ -71,6 +73,7 @@ model Document {
   pages                 DocumentPage[]
   events                ProcessingEvent[]
   invoices              Invoice[]
+  chunks                DocumentChunk[]
 
   @@index([status])
   @@index([sha256])
@@ -154,12 +157,19 @@ model Invoice {
   approvedAt      DateTime?           @map("approved_at")
   approvalNote    String?             @map("approval_note")
   corrections     InvoiceCorrection[]
+  chunks          DocumentChunk[]
   createdAt       DateTime            @default(now()) @map("created_at")
   updatedAt       DateTime            @default(now()) @updatedAt @map("updated_at")
 
   @@unique([documentId, sequence])
   @@index([invoiceNumber])
   @@index([supplierName])
+  // Fuzzy, case-insensitive "contains" filters (ILIKE '%...%') on the invoice list.
+  @@index([invoiceNumber(ops: raw("gin_trgm_ops"))], type: Gin, map: "invoices_invoice_number_trgm_idx")
+  @@index([supplierName(ops: raw("gin_trgm_ops"))], type: Gin, map: "invoices_supplier_name_trgm_idx")
+  @@index([customerName(ops: raw("gin_trgm_ops"))], type: Gin, map: "invoices_customer_name_trgm_idx")
+  @@index([invoiceDate])
+  @@index([totalAmount])
   @@index([duplicateKey])
   @@index([supplierKey])
   @@index([needsReview])
@@ -194,4 +204,35 @@ model InvoiceCorrection {
 
   @@index([invoiceId, createdAt])
   @@map("invoice_corrections")
+}
+
+enum ChunkKind {
+  /// A window of a page's extracted text.
+  PAGE
+  /// A summary of one extracted invoice (supplier, number, dates, amounts, line items).
+  INVOICE
+}
+
+/// Search index: text pieces with a full-text vector and a semantic embedding.
+/// Written by the worker; read by the API's search endpoint.
+model DocumentChunk {
+  id         String                      @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  documentId String                      @map("document_id") @db.Uuid
+  document   Document                    @relation(fields: [documentId], references: [id], onDelete: Cascade)
+  invoiceId  String?                     @map("invoice_id") @db.Uuid
+  invoice    Invoice?                    @relation(fields: [invoiceId], references: [id], onDelete: Cascade)
+  kind       ChunkKind
+  pageNumber Int?                        @map("page_number")
+  chunkIndex Int                         @map("chunk_index")
+  text       String
+  /// to_tsvector('simple', text): language-neutral, so German and French invoices match too.
+  search     Unsupported("tsvector")
+  /// Unit-length embedding (paraphrase-multilingual-MiniLM-L12-v2); NULL until embedded.
+  embedding  Unsupported("vector(384)")?
+  createdAt  DateTime                    @default(now()) @map("created_at")
+
+  @@index([documentId, kind])
+  @@index([invoiceId])
+  @@index([search], type: Gin)
+  @@map("document_chunks")
 }

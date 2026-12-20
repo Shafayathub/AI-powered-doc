@@ -17,6 +17,8 @@ const envSchema = z.object({
   MAX_FILES_PER_UPLOAD: z.coerce.number().int().positive().max(100).default(20),
   DATABASE_URL: z.url(),
   REDIS_URL: z.url(),
+  /** The worker's query-embedding endpoint (semantic search); it shares API_KEY. */
+  EMBEDDING_URL: z.url().default('http://127.0.0.1:4200'),
 });
 
 export type Env = z.infer<typeof envSchema>;

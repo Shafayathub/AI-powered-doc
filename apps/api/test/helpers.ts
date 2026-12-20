@@ -27,6 +27,8 @@ import type {
 import { REVIEWABLE_STATUSES } from '../src/documents/types.js';
 import type { CorrectionPlan } from '../src/documents/corrections.js';
 import type { HealthCheck } from '../src/routes/health.js';
+import { createSearchService } from '../src/search/service.js';
+import { FakeQueryEmbedder, FakeSearchRepository } from './search-fakes.js';
 
 export const TEST_API_KEY = 'test-api-key-0123456789';
 
@@ -250,6 +252,10 @@ export interface TestContext {
   documents: InMemoryDocuments;
   storage: FileStorage;
   storageDir: string;
+  searchRepository: FakeSearchRepository;
+  embedder: FakeQueryEmbedder;
+  /** Errors the search service reported about the embedding service. */
+  embeddingErrors: unknown[];
   cleanup: () => Promise<void>;
 }
 
@@ -259,6 +265,9 @@ export async function createTestContext(
   const storageDir = await mkdtemp(path.join(os.tmpdir(), 'doc-intel-test-'));
   const storage = await createLocalStorage(storageDir);
   const documents = new InMemoryDocuments();
+  const searchRepository = new FakeSearchRepository();
+  const embedder = new FakeQueryEmbedder();
+  const embeddingErrors: unknown[] = [];
   const app = createApp({
     apiKey: TEST_API_KEY,
     corsOrigin: 'http://localhost:3000',
@@ -271,6 +280,7 @@ export async function createTestContext(
       maxUploadBytes: options.maxUploadBytes ?? 5 * 1024 * 1024,
       maxFilesPerUpload: options.maxFiles ?? 5,
     },
+    search: createSearchService(searchRepository, embedder, (error) => embeddingErrors.push(error)),
     logger: pino({ level: 'silent' }),
   });
   return {
@@ -278,6 +288,9 @@ export async function createTestContext(
     documents,
     storage,
     storageDir,
+    searchRepository,
+    embedder,
+    embeddingErrors,
     cleanup: () => rm(storageDir, { recursive: true, force: true }),
   };
 }
