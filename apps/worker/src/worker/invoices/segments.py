@@ -1,5 +1,6 @@
 """Splits a document's pages into one text segment per invoice."""
 
+import re
 from collections.abc import Iterable, Iterator
 from dataclasses import dataclass, field
 
@@ -48,6 +49,23 @@ class Segment:
         return self._text
 
 
+def _same_number(a: str, b: str) -> bool:
+    """True for two readings of one invoice number, e.g. "INV-834-003" and "834-003".
+
+    The longer reading may only add a letter prefix (INV, RE, ...) to a distinctive number,
+    so "1001" and "21001" stay different invoices.
+    """
+    key_a, key_b = (re.sub(r"[^0-9A-Z]", "", value.upper()) for value in (a, b))
+    shorter, longer = sorted((key_a, key_b), key=len)
+    prefix = longer[: len(longer) - len(shorter)]
+    return (
+        longer.endswith(shorter)
+        and (prefix == "" or prefix.isalpha())
+        and len(shorter) >= 4
+        and any(ch.isdigit() for ch in shorter)
+    ) or key_a == key_b
+
+
 def segment_pages(pages: Iterable[SourcePage]) -> Iterator[Segment]:
     """Starts a new segment when a page shows a different invoice number or a new sheet.
 
@@ -62,7 +80,11 @@ def segment_pages(pages: Iterable[SourcePage]) -> Iterator[Segment]:
         starts_new = (
             current is None
             or page.sheet_name != current.sheet_name
-            or (number is not None and current.invoice_number not in (None, number))
+            or (
+                number is not None
+                and current.invoice_number is not None
+                and not _same_number(number, current.invoice_number)
+            )
         )
         if starts_new:
             if current is not None:

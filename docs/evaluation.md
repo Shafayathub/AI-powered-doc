@@ -1,21 +1,21 @@
 # Evaluation: invoice extraction pipeline
 
-Measured run on 2026-12-21T01:39:16 (local time) against the running stack (API + worker + Postgres + Redis), dataset token `834EA`. Every number below comes from `eval/results.json`, produced by `eval/run.py`; nothing is estimated.
+Measured run on 2026-12-21T01:51:43 (local time) against the running stack (API + worker + Postgres + Redis), dataset token `83828`. Every number below comes from `eval/results.json`, produced by `eval/run.py`; nothing is estimated.
 
 ## Headline
 
 | Metric                                                                            | Value                      |
 | --------------------------------------------------------------------------------- | -------------------------- |
-| Field-level extraction accuracy (labeled non-null fields)                         | **97.3%** (214/220)        |
-| Invoices found (labeled invoices matched)                                         | 23/23 (missed 0, extra 1)  |
+| Field-level extraction accuracy (labeled non-null fields)                         | **99.5%** (219/220)        |
+| Invoices found (labeled invoices matched)                                         | 23/23 (missed 0, extra 0)  |
 | Document success rate (expected-processable docs reaching COMPLETED/NEEDS_REVIEW) | **100.0%** (18/18)         |
 | Unexpected failure rate                                                           | 0.0% (0/18)                |
 | Invented values (non-null output where the label is null)                         | **0** (correctly empty: 5) |
 | Validation catches (expected issue raised)                                        | 3/3                        |
 | Corrupted file rejected with expected code                                        | 1/1                        |
 | Search checks passed                                                              | 3/3                        |
-| Time per document, upload to terminal (median / max)                              | 52.57 s / 94.87 s          |
-| Worker processing time (median / max)                                             | 10.58 s / 26.48 s          |
+| Time per document, upload to terminal (median / max)                              | 61.38 s / 85.57 s          |
+| Worker processing time (median / max)                                             | 10.34 s / 26.69 s          |
 
 ## Dataset
 
@@ -25,7 +25,7 @@ Measured run on 2026-12-21T01:39:16 (local time) against the running stack (API 
 | ------------------------ | ----------- | ------------------------------------------------------------ | ------------------------------------------------------------------- | ----------------------- | ------------------ |
 | `01_clean_simple.pdf`    | pdf         | Clean digital PDF, simple layout                             | processed                                                           | COMPLETED               | 1/1                |
 | `02_clean_table_gbp.pdf` | pdf         | Clean digital PDF, tabular layout, GBP                       | processed                                                           | COMPLETED               | 1/1                |
-| `03_multipage.pdf`       | pdf         | Digital PDF, one invoice over 2 pages (14 items)             | processed                                                           | NEEDS_REVIEW            | 1/2                |
+| `03_multipage.pdf`       | pdf         | Digital PDF, one invoice over 2 pages (14 items)             | processed                                                           | COMPLETED               | 1/1                |
 | `04_two_invoices.pdf`    | pdf         | One PDF with two separate invoices                           | processed                                                           | COMPLETED               | 2/2                |
 | `05_german.pdf`          | pdf         | German invoice (comma decimals, DD.MM.YYYY)                  | processed                                                           | COMPLETED               | 1/1                |
 | `06_math_error.pdf`      | pdf         | Total deliberately wrong (subtotal+tax=726.00, total=737.00) | processed + total_mismatch                                          | NEEDS_REVIEW            | 1/1                |
@@ -61,39 +61,32 @@ Measured run on 2026-12-21T01:39:16 (local time) against the running stack (API 
 | due_date        | 20      | 20      | 100.0%    |
 | supplier_name   | 23      | 23      | 100.0%    |
 | customer_name   | 22      | 22      | 100.0%    |
-| subtotal        | 22      | 23      | 95.7%     |
-| tax_amount      | 21      | 22      | 95.5%     |
-| total_amount    | 22      | 23      | 95.7%     |
-| currency        | 22      | 23      | 95.7%     |
-| line_item_count | 16      | 18      | 88.9%     |
-| **overall**     | **214** | **220** | **97.3%** |
+| subtotal        | 23      | 23      | 100.0%    |
+| tax_amount      | 22      | 22      | 100.0%    |
+| total_amount    | 23      | 23      | 100.0%    |
+| currency        | 23      | 23      | 100.0%    |
+| line_item_count | 17      | 18      | 94.4%     |
+| **overall**     | **219** | **220** | **99.5%** |
 
 Matching: {"invoice_number": 23}.
 
 Every extraction error:
 
-| File                | Invoice       | Field           | Expected | Got  |
-| ------------------- | ------------- | --------------- | -------- | ---- |
-| `03_multipage.pdf`  | INV-834EA-003 | subtotal        | 2700.00  | None |
-| `03_multipage.pdf`  | INV-834EA-003 | tax_amount      | 216.00   | None |
-| `03_multipage.pdf`  | INV-834EA-003 | total_amount    | 2916.00  | None |
-| `03_multipage.pdf`  | INV-834EA-003 | currency        | USD      | None |
-| `03_multipage.pdf`  | INV-834EA-003 | line_item_count | 14       | 8    |
-| `12_multipage.tiff` | INV-834EA-012 | line_item_count | 3        | 0    |
+| File                | Invoice       | Field           | Expected | Got |
+| ------------------- | ------------- | --------------- | -------- | --- |
+| `12_multipage.tiff` | INV-83828-012 | line_item_count | 3        | 0   |
 
 ## Observed failure modes (generated from this run's data)
 
-- `03_multipage.pdf`: expected 1 invoice(s), got 2 (INV-834EA-003, INV-834EA-003).
-  - 2 records share invoice number INV-834EA-003. Each holds part of the invoice (line items [8, 6], totals [None, '2916']). Issue codes raised: line_items_mismatch, missing_field. `duplicate_in_document` was NOT raised. The scorer matched the first record, and fields that only appear on the other record count as errors.
-- `12_multipage.tiff` (COMPLETED): INV-834EA-012 came back with 0 of 3 line items but is not marked for review (issues: unverified_value).
+- `12_multipage.tiff` (COMPLETED): INV-83828-012 came back with 0 of 3 line items but is not marked for review (issues: unverified_value).
 
 ## Document outcomes
 
 | Status       | Count |
 | ------------ | ----- |
-| COMPLETED    | 14    |
+| COMPLETED    | 15    |
 | FAILED       | 1     |
-| NEEDS_REVIEW | 4     |
+| NEEDS_REVIEW | 3     |
 
 Success rate: 100.0%. Unexpected failures: none. Timed out: none. Rejected at upload: none.
 
@@ -107,10 +100,7 @@ Success rate: 100.0%. Unexpected failures: none. Timed out: none. Rejected at up
 | `07_duplicate_of_01.pdf` | duplicate_invoice, duplicate_file, possible_duplicate | duplicate_file, duplicate_invoice; on `01_clean_simple.pdf`: none | True        | PASS   |
 | `19_letter.pdf`          | no_invoice_found                                      | no_invoice_found, pages_skipped                                   | False       | PASS   |
 
-False alarms: 2 of 22 extracted invoices from documents that should be clean were still marked `needsReview`.
-
-- `03_multipage.pdf` INV-834EA-003: missing_field (warning), missing_field (error)
-- `03_multipage.pdf` INV-834EA-003: missing_field (error), missing_field (error), line_items_mismatch (error)
+False alarms: 0 of 21 extracted invoices from documents that should be clean were still marked `needsReview`.
 
 ## Invented values
 
@@ -120,15 +110,15 @@ False alarms: 2 of 22 extracted invoices from documents that should be clean wer
 
 | Format      | n   | Wall median | Wall max | Processing median | Processing max |
 | ----------- | --- | ----------- | -------- | ----------------- | -------------- |
-| csv         | 1   | 58.67       | 58.67    | 0.11              | 0.11           |
-| jpg         | 1   | 46.47       | 46.47    | 13.3              | 13.3           |
-| pdf         | 11  | 28.09       | 94.87    | 10.58             | 26.48          |
-| pdf-scanned | 1   | 58.66       | 58.66    | 11.5              | 11.5           |
-| png         | 2   | 46.45       | 52.57    | 12.05             | 14.16          |
-| tiff        | 1   | 76.81       | 76.81    | 24.57             | 24.57          |
-| xls         | 1   | 58.67       | 58.67    | 0.1               | 0.1            |
-| xlsx        | 1   | 58.66       | 58.66    | 0.12              | 0.12           |
-| ALL         | 19  | 52.57       | 94.87    | 10.58             | 26.48          |
+| csv         | 1   | 67.47       | 67.47    | 0.1               | 0.1            |
+| jpg         | 1   | 46.16       | 46.16    | 11.41             | 11.41          |
+| pdf         | 11  | 27.86       | 85.57    | 9.6               | 14.19          |
+| pdf-scanned | 1   | 61.38       | 61.38    | 14.0              | 14.0           |
+| png         | 2   | 53.77       | 67.46    | 19.41             | 26.69          |
+| tiff        | 1   | 70.49       | 70.49    | 10.34             | 10.34          |
+| xls         | 1   | 67.47       | 67.47    | 0.09              | 0.09           |
+| xlsx        | 1   | 67.47       | 67.47    | 0.1               | 0.1            |
+| ALL         | 19  | 61.38       | 85.57    | 10.34             | 26.69          |
 
 All files were uploaded together, so wall time includes waiting in the queue behind other documents. Processing time is the cleaner per-document number. LLM answers are cached by the worker, so a re-run of an identical file can be faster than a cold run.
 
@@ -136,9 +126,9 @@ All files were uploaded together, so wall time includes waiting in the queue beh
 
 | Check                                           | Query                                                                                              | HTTP | Total | Result                             |
 | ----------------------------------------------- | -------------------------------------------------------------------------------------------------- | ---- | ----- | ---------------------------------- |
-| keyword: exact invoice number                   | `{"q": "INV-834EA-002", "mode": "keyword"}`                                                        | 200  | 1     | PASS (rank 1)                      |
-| semantic: English query -> German invoice       | `{"q": "ergonomic office chairs and height adjustable desks", "mode": "semantic"}`                 | 200  | 29    | PASS (rank 1)                      |
-| filter: supplier + currency + date range (no q) | `{"supplier": "Blue Harbor", "currency": "GBP", "dateFrom": "2026-10-01", "dateTo": "2026-10-31"}` | 200  | 1     | PASS (found=True, consistent=True) |
+| keyword: exact invoice number                   | `{"q": "INV-83828-002", "mode": "keyword"}`                                                        | 200  | 1     | PASS (rank 1)                      |
+| semantic: English query -> German invoice       | `{"q": "ergonomic office chairs and height adjustable desks", "mode": "semantic"}`                 | 200  | 38    | PASS (rank 1)                      |
+| filter: supplier + currency + date range (no q) | `{"supplier": "Blue Harbor", "currency": "GBP", "dateFrom": "2026-10-01", "dateTo": "2026-10-31"}` | 200  | 2     | PASS (found=True, consistent=True) |
 
 ## Limitations
 

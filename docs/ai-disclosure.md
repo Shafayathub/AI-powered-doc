@@ -38,7 +38,7 @@ Typos are kept as typed.
 
 AI-generated code was not accepted on trust. Each milestone was checked by:
 
-- **Automated tests:** 470 tests (see `docs/test-results.md`) across the TypeScript packages (Vitest) and the Python worker (pytest), covering every pipeline stage and failure case: file detection, corrupted, encrypted and empty files, OCR, spreadsheet and CSV parsing, invoice extraction and grounding, validation checks, corrections, reprocessing, concurrency rules and search. Database-backed integration tests run against the real PostgreSQL schema. Contract tests check that the worker's copies of shared enums match `packages/shared`. Run them with `pnpm turbo run test`.
+- **Automated tests:** 473 tests (see `docs/test-results.md`) across the TypeScript packages (Vitest) and the Python worker (pytest), covering every pipeline stage and failure case: file detection, corrupted, encrypted and empty files, OCR, spreadsheet and CSV parsing, invoice extraction and grounding, validation checks, corrections, reprocessing, concurrency rules and search. Database-backed integration tests run against the real PostgreSQL schema. Contract tests check that the worker's copies of shared enums match `packages/shared`. Run them with `pnpm turbo run test`.
 - **Type checking:** `tsc --noEmit` for TypeScript and mypy for the worker (`pnpm typecheck`).
 - **Linting:** ESLint and Ruff (`pnpm lint`).
 - **Live end-to-end runs:** documents were uploaded through the real API to the real worker, PostgreSQL, Redis and LLM providers, and the stored results, statuses and history were inspected.

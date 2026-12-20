@@ -11,8 +11,9 @@ DOCUMENTS_QUEUE = "documents"
 PROCESS_DOCUMENT_JOB = "process-document"
 VALIDATE_DOCUMENT_JOB = "validate-document"
 
-# src/worker/config.py -> repository root
-REPO_ROOT = Path(__file__).resolve().parents[4]
+# src/worker/config.py -> repository root (falls back to cwd in packaged containers like Modal)
+_HERE = Path(__file__).resolve()
+REPO_ROOT = _HERE.parents[4] if len(_HERE.parents) > 4 else Path.cwd()
 
 # LOG_LEVEL is shared with the API, which uses pino level names.
 _LOG_LEVELS = {
@@ -48,6 +49,15 @@ class LlmProviderSettings:
 
 
 @dataclass(frozen=True)
+class S3Settings:
+    bucket: str
+    region: str = "auto"
+    endpoint: str | None = None
+    access_key_id: str | None = field(default=None, repr=False)
+    secret_access_key: str | None = field(default=None, repr=False)
+
+
+@dataclass(frozen=True)
 class Settings:
     redis_url: str
     database_url: str
@@ -63,6 +73,7 @@ class Settings:
     embedding_host: str = "127.0.0.1"
     embedding_port: int = 4200
     model_cache_dir: Path = REPO_ROOT / "storage" / "models"
+    s3: S3Settings | None = None
 
 
 def parse_log_level(value: str) -> int:
@@ -108,10 +119,26 @@ def parse_llm_providers(env: Mapping[str, str]) -> tuple[LlmProviderSettings, ..
     return tuple(providers)
 
 
-def load_settings(environ: Mapping[str, str] | None = None) -> Settings:
+def parse_s3_settings(env: Mapping[str, str]) -> S3Settings | None:
+    bucket = env.get("S3_BUCKET", "").strip()
+    if not bucket:
+        return None
+    return S3Settings(
+        bucket=bucket,
+        region=env.get("S3_REGION", "auto").strip() or "auto",
+        endpoint=env.get("S3_ENDPOINT", "").strip() or None,
+        access_key_id=env.get("S3_ACCESS_KEY_ID", "").strip() or None,
+        secret_access_key=env.get("S3_SECRET_ACCESS_KEY", "").strip() or None,
+    )
+
+
+def load_settings(
+    environ: Mapping[str, str] | None = None, *, require_redis: bool = True
+) -> Settings:
     env = os.environ if environ is None else environ
+    redis_url = _required(env, "REDIS_URL") if require_redis else env.get("REDIS_URL", "")
     return Settings(
-        redis_url=_required(env, "REDIS_URL"),
+        redis_url=redis_url,
         database_url=to_libpq_url(_required(env, "DATABASE_URL")),
         storage_dir=resolve_storage_dir(env.get("STORAGE_DIR", "./storage")),
         concurrency=int(env.get("WORKER_CONCURRENCY", "2")),
@@ -124,4 +151,5 @@ def load_settings(environ: Mapping[str, str] | None = None) -> Settings:
         embedding_host=env.get("EMBEDDING_HOST", "127.0.0.1"),
         embedding_port=int(env.get("EMBEDDING_PORT", "4200")),
         model_cache_dir=resolve_storage_dir(env.get("MODEL_CACHE_DIR", "./storage/models")),
+        s3=parse_s3_settings(env),
     )

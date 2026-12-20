@@ -1,3 +1,4 @@
+import { DeleteObjectCommand, PutObjectCommand, S3Client } from '@aws-sdk/client-s3';
 import { createHash } from 'node:crypto';
 import { createReadStream } from 'node:fs';
 import { mkdir, readdir, rename, rm, stat } from 'node:fs/promises';
@@ -56,6 +57,59 @@ export async function createLocalStorage(rootDir: string): Promise<FileStorage> 
     },
     async remove(key) {
       await rm(resolveKey(key), { force: true });
+    },
+    async discard(tempPath) {
+      await rm(tempPath, { force: true });
+    },
+  };
+}
+
+export interface S3StorageOptions {
+  bucket: string;
+  region: string;
+  endpoint?: string;
+  accessKeyId?: string;
+  secretAccessKey?: string;
+  tempRootDir: string;
+}
+
+export async function createS3Storage(options: S3StorageOptions): Promise<FileStorage> {
+  const tempDir = path.join(path.resolve(options.tempRootDir), 'tmp');
+  await mkdir(tempDir, { recursive: true });
+  await sweepStaleTempFiles(tempDir);
+
+  const client = new S3Client({
+    region: options.region,
+    endpoint: options.endpoint,
+    forcePathStyle: Boolean(options.endpoint),
+    credentials:
+      options.accessKeyId && options.secretAccessKey
+        ? {
+            accessKeyId: options.accessKeyId,
+            secretAccessKey: options.secretAccessKey,
+          }
+        : undefined,
+  });
+
+  return {
+    tempDir,
+    async save(tempPath, key) {
+      await client.send(
+        new PutObjectCommand({
+          Bucket: options.bucket,
+          Key: key,
+          Body: createReadStream(tempPath),
+        }),
+      );
+      await rm(tempPath, { force: true });
+    },
+    async remove(key) {
+      await client.send(
+        new DeleteObjectCommand({
+          Bucket: options.bucket,
+          Key: key,
+        }),
+      );
     },
     async discard(tempPath) {
       await rm(tempPath, { force: true });

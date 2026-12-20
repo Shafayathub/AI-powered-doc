@@ -4,6 +4,7 @@ import logging
 import time
 from collections import Counter
 from collections.abc import Callable, Iterator
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Protocol
 from uuid import UUID
@@ -11,7 +12,7 @@ from uuid import UUID
 from bullmq import UnrecoverableError
 from pydantic import BaseModel, ConfigDict, Field
 
-from worker.config import PROCESS_DOCUMENT_JOB, VALIDATE_DOCUMENT_JOB
+from worker.config import PROCESS_DOCUMENT_JOB, VALIDATE_DOCUMENT_JOB, S3Settings
 from worker.errors import DocumentErrorCode, DocumentProcessingError
 from worker.extraction.ocr import OcrEngine
 from worker.extraction.pipeline import open_reader
@@ -20,7 +21,7 @@ from worker.extraction.types import DocumentKind, DocumentReader, ExtractedPage
 from worker.invoices.extractor import InvoiceExtractor
 from worker.repository import DocumentRepository
 from worker.search.indexer import SearchIndexer
-from worker.storage import resolve_storage_path
+from worker.storage import open_storage_file
 from worker.validation.validator import COMPLETED, DocumentValidator
 
 logger = logging.getLogger(__name__)
@@ -52,6 +53,17 @@ class JobLike(Protocol):
     opts: dict[str, Any]
 
 
+@dataclass(frozen=True)
+class HttpJob:
+    """Adapter for invoking DocumentProcessor from an HTTP/Modal webhook."""
+
+    name: str
+    data: dict[str, Any]
+    id: str | None = None
+    attemptsMade: int = 0
+    opts: dict[str, Any] = field(default_factory=lambda: {"attempts": 1})
+
+
 ReaderFactory = Callable[[Path, DocumentKind], DocumentReader]
 
 
@@ -77,12 +89,14 @@ class DocumentProcessor:
         invoice_extractor: InvoiceExtractor | None = None,
         validator: DocumentValidator | None = None,
         indexer: SearchIndexer | None = None,
+        s3: S3Settings | None = None,
     ) -> None:
         self._repository = repository
         self._indexer = indexer
         self._invoice_extractor = invoice_extractor
         self._validator = validator
         self._storage_dir = storage_dir
+        self._s3 = s3
         self._open_reader: ReaderFactory = reader_factory or (
             lambda path, kind: open_reader(path, kind, engine, ocr_dpi)
         )
@@ -115,8 +129,10 @@ class DocumentProcessor:
 
         try:
             await self._record_event(document_id, stage, "STARTED")
-            path = resolve_storage_path(self._storage_dir, document.storage_key)
-            summary = await self._extract(document_id, path, document.kind)
+            async with open_storage_file(
+                self._storage_dir, document.storage_key, self._s3
+            ) as path:
+                summary = await self._extract(document_id, path, document.kind)
             await self._record_event(document_id, stage, "SUCCEEDED", summary, elapsed_ms())
 
             if self._invoice_extractor is not None:

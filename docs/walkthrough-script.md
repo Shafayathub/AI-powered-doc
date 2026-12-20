@@ -107,13 +107,13 @@ A timed narration for the screen recording. Each step says what to show or click
 
 **Say:**
 
-> "There are 470 automated tests across the TypeScript API and the Python worker, covering every pipeline stage and failure case, plus type checking and linting."
+> "There are 473 automated tests across the TypeScript API and the Python worker, covering every pipeline stage and failure case, plus type checking and linting."
 
 **Show:** `docs/evaluation.md`.
 
 **Say (read the measured numbers from the report, do not round them up):**
 
-> "The evaluation runs 19 labeled files, 23 invoices, through the real API and compares every field with the known answers. Field accuracy is 97.3 percent, 214 of 220 fields. All 18 valid files processed successfully, the corrupted one failed with CORRUPTED_FILE as it should, the model invented zero values, all three seeded problems were caught, and all three search checks passed. Median worker time is about 10.6 seconds per document. The six wrong fields are honest misses, and the report explains them: mostly one invoice split across two pages."
+> "The evaluation runs 19 labeled files, 23 invoices, through the real API and compares every field with the known answers. Field accuracy is 99.5 percent, 219 of 220 fields. All 18 valid files processed successfully, the corrupted one failed with CORRUPTED_FILE as it should, the model invented zero values, all three seeded problems were caught, and all three search checks passed. Median worker time is about 10 seconds per document. The one wrong field is an honest miss the report explains: on a deliberately degraded scan the line items weren't read."
 
 ## 10. Limitations and close (5:10 - 5:40)
 

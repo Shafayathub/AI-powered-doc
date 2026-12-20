@@ -94,6 +94,8 @@ def install_stop_handlers(stop: asyncio.Event) -> None:
 
 async def main() -> None:
     settings = load_settings()
+    if not settings.redis_url:
+        raise RuntimeError("REDIS_URL is not set")
     logging.basicConfig(
         level=settings.log_level, format="%(asctime)s %(levelname)s %(name)s: %(message)s"
     )
@@ -122,6 +124,7 @@ async def main() -> None:
         invoice_extractor=InvoiceExtractor(repository, llm, settings.llm_max_calls_per_document),
         validator=DocumentValidator(repository),
         indexer=indexer,
+        s3=settings.s3,
     )
     worker = Worker(
         DOCUMENTS_QUEUE,

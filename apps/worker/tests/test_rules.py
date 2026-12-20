@@ -72,3 +72,10 @@ def test_a_letter_addressing_a_customer_is_not_an_invoice() -> None:
 def test_customer_labels_at_the_start_of_a_line() -> None:
     assert extract_with_rules("Customer: Hooli Inc")["customer_name"] == "Hooli Inc"
     assert extract_with_rules("Bill To Hooli Inc")["customer_name"] == "Hooli Inc"
+
+
+def test_a_heading_does_not_swallow_the_invoice_number_label() -> None:
+    from worker.invoices.rules import find_invoice_number
+
+    assert find_invoice_number("ACME\nINVOICE\nInvoice No: INV-834EA-003") == "INV-834EA-003"
+    assert find_invoice_number("INVOICE\nNumber pending") is None
