@@ -5,7 +5,7 @@ import { Redis } from 'ioredis';
 import type { Logger } from 'pino';
 import type { Env } from '../config/env.js';
 import { resolveFromRepoRoot } from '../config/paths.js';
-import { createLocalStorage, type FileStorage } from '../documents/storage.js';
+import { createLocalStorage, createS3Storage, type FileStorage } from '../documents/storage.js';
 import type { DocumentQueue, DocumentRepository, ReviewRepository } from '../documents/types.js';
 import type { HealthCheck } from '../routes/health.js';
 import { createSearchService, type SearchService } from '../search/service.js';
@@ -14,6 +14,7 @@ import { createPrismaDocumentRepository } from './prisma-document-repository.js'
 import { createHttpQueryEmbedder } from './http-query-embedder.js';
 import { createPrismaReviewRepository } from './prisma-review-repository.js';
 import { createPrismaSearchRepository } from './prisma-search-repository.js';
+import { createWebhookDocumentQueue } from './webhook-document-queue.js';
 
 export interface Dependencies {
   healthChecks: HealthCheck[];
@@ -30,7 +31,24 @@ export async function createDependencies(env: Env, logger: Logger): Promise<Depe
   // Producers should fail fast when Redis is unavailable instead of queueing commands forever.
   const redis = new Redis(env.REDIS_URL, { maxRetriesPerRequest: 1, enableOfflineQueue: false });
   const documentQueue = new Queue<DocumentJob>(QUEUE_NAMES.documents, { connection: redis });
-  const storage = await createLocalStorage(resolveFromRepoRoot(env.STORAGE_DIR));
+  const storageRoot = resolveFromRepoRoot(env.STORAGE_DIR);
+  const storage = env.S3_BUCKET
+    ? await createS3Storage({
+        bucket: env.S3_BUCKET,
+        region: env.S3_REGION,
+        endpoint: env.S3_ENDPOINT,
+        accessKeyId: env.S3_ACCESS_KEY_ID,
+        secretAccessKey: env.S3_SECRET_ACCESS_KEY,
+        tempRootDir: storageRoot,
+      })
+    : await createLocalStorage(storageRoot);
+  const queue = env.WORKER_WEBHOOK_URL
+    ? createWebhookDocumentQueue({
+        webhookUrl: env.WORKER_WEBHOOK_URL,
+        apiKey: env.API_KEY,
+        qstashToken: env.QSTASH_TOKEN,
+      })
+    : createBullmqDocumentQueue(documentQueue);
   const repository = createPrismaDocumentRepository(prisma);
 
   return {
@@ -40,11 +58,11 @@ export async function createDependencies(env: Env, logger: Logger): Promise<Depe
     ],
     repository,
     review: createPrismaReviewRepository(prisma, repository),
-    queue: createBullmqDocumentQueue(documentQueue),
+    queue,
     storage,
     search: createSearchService(
       createPrismaSearchRepository(prisma),
-      createHttpQueryEmbedder(env.EMBEDDING_URL, env.API_KEY),
+      createHttpQueryEmbedder(env.EMBEDDING_URL, env.API_KEY, env.EMBEDDING_TIMEOUT_MS),
       (err) => logger.warn({ err }, 'Query embedding failed; is the worker running?'),
     ),
     close: async () => {

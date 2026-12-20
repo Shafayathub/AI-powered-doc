@@ -25,12 +25,12 @@ const app = createApp({
   logger,
 });
 
-const server = app.listen(env.API_PORT, (err?: Error) => {
+const server = app.listen(env.API_PORT, '0.0.0.0', (err?: Error) => {
   if (err) {
     logger.fatal({ err }, 'API failed to start');
     process.exit(1);
   }
-  logger.info(`API listening on http://localhost:${env.API_PORT}`);
+  logger.info(`API listening on http://0.0.0.0:${env.API_PORT}`);
 });
 
 let shuttingDown = false;
