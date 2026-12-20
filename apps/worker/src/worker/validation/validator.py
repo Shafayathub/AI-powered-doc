@@ -65,6 +65,7 @@ class ValidationInput:
     extraction_warnings: list[str]
     invoices: list[StoredInvoice]
     earlier_file: InvoiceRef | None = None  # only document_id/document_name are meaningful
+    document_approved: bool = False
 
 
 @dataclass
@@ -73,10 +74,13 @@ class InvoiceValidation:
     supplier_key: str | None
     duplicate_key: str | None
     issues: list[Issue] = field(default_factory=list)
+    approved: bool = False
+    version: object = None
 
     @property
     def needs_review(self) -> bool:
-        return any(issue.is_error for issue in self.issues)
+        """Errors need a person, unless one has already accepted this invoice as it is."""
+        return not self.approved and any(issue.is_error for issue in self.issues)
 
 
 class ValidationRepository(Protocol):
@@ -95,13 +99,34 @@ class ValidationRepository(Protocol):
         ...
 
     async def save_validation(
-        self, document_id: UUID, results: list[InvoiceValidation], document_issues: list[Issue]
-    ) -> None: ...
+        self,
+        document_id: UUID,
+        results: list[InvoiceValidation],
+        document_issues: list[Issue],
+        guard: "SaveGuard",
+    ) -> bool:
+        """Saves the verdict only if nothing it was based on changed since it was read."""
+        ...
+
+
+@dataclass(frozen=True)
+class SaveGuard:
+    """What must still hold when the verdict is saved.
+
+    statuses: the document must be in one of them (PROCESSING for a first run;
+    COMPLETED/NEEDS_REVIEW for a re-validation). final_status, when given, is set in the
+    same transaction. document_approved: the approval the verdict assumed.
+    """
+
+    statuses: tuple[str, ...]
+    document_approved: bool
+    final_status: str | None = None
 
 
 @dataclass
 class ValidationSummary:
     status: str
+    applied: bool = True
     invoices: int = 0
     needs_review: int = 0
     errors: int = 0
@@ -289,7 +314,14 @@ class DocumentValidator:
         self._repository = repository
         self._today = today
 
-    async def run(self, document_id: UUID) -> ValidationSummary:
+    async def run(self, document_id: UUID, *, revalidation: bool = False) -> ValidationSummary:
+        """Validates the document's invoices and stores the verdict.
+
+        A first run happens while the document is PROCESSING; the caller sets the final status.
+        A re-validation (after a correction) sets the status itself. Either way the verdict is
+        dropped (applied=False) if a reviewer changed or approved something meanwhile, or the
+        document is being reprocessed: a newer job, or the reviewer's action, wins.
+        """
         data = await self._repository.load_validation_input(document_id)
         today = self._today or datetime.now(UTC).date()
 
@@ -302,6 +334,8 @@ class DocumentValidator:
                 supplier_key(supplier),
                 duplicate_key(supplier, number),
                 check_invoice(invoice, today),
+                approved=invoice.approved,
+                version=invoice.version,
             )
 
         duplicate_keys = sorted({r.duplicate_key for r in results.values() if r.duplicate_key})
@@ -323,12 +357,19 @@ class DocumentValidator:
 
         doc_issues = document_issues(data)
         ordered = [results[invoice.id] for invoice in data.invoices]
-        await self._repository.save_validation(document_id, ordered, doc_issues)
-
         all_issues = [i for r in ordered for i in r.issues] + doc_issues
-        needs_review = any(r.needs_review for r in ordered) or any(i.is_error for i in doc_issues)
+        document_errors = any(i.is_error for i in doc_issues) and not data.document_approved
+        needs_review = any(r.needs_review for r in ordered) or document_errors
+        status = NEEDS_REVIEW if needs_review else COMPLETED
+        guard = SaveGuard(
+            statuses=(COMPLETED, NEEDS_REVIEW) if revalidation else ("PROCESSING",),
+            document_approved=data.document_approved,
+            final_status=status if revalidation else None,
+        )
+        applied = await self._repository.save_validation(document_id, ordered, doc_issues, guard)
         return ValidationSummary(
-            status=NEEDS_REVIEW if needs_review else COMPLETED,
+            status=status,
+            applied=applied,
             invoices=len(ordered),
             needs_review=sum(r.needs_review for r in ordered),
             errors=sum(i.is_error for i in all_issues),

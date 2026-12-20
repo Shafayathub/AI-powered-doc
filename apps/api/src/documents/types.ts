@@ -1,3 +1,4 @@
+import type { CorrectionPlan } from './corrections.js';
 import type {
   DocumentKind,
   DocumentStatus,
@@ -48,7 +49,30 @@ export interface DocumentDetails {
   extractionWarnings: string[];
   /** Document-level validation issues (no invoice found, same file uploaded before...). */
   issues: ValidationIssue[];
+  /** Set when a reviewer accepted the document-level issues. */
+  approvedAt: Date | null;
+  approvalNote: string | null;
   events: DocumentEvent[];
+}
+
+/** A row of the document list. */
+export interface DocumentSummary {
+  id: string;
+  originalName: string;
+  kind: DocumentKind;
+  sizeBytes: number;
+  status: DocumentStatus;
+  pageCount: number | null;
+  processedPages: number;
+  errorCode: string | null;
+  createdAt: Date;
+  processingCompletedAt: Date | null;
+  invoiceCount: number;
+  reviewCount: number;
+}
+
+export interface DocumentFilter {
+  status?: DocumentStatus | undefined;
 }
 
 export interface DocumentPageRecord {
@@ -93,8 +117,26 @@ export interface InvoiceRecord extends InvoiceValues {
   fieldStatus: Partial<Record<InvoiceField, FieldState>>;
   warnings: string[];
   issues: ValidationIssue[];
-  /** True when any issue is an error: a person must check this invoice. */
+  /** True when any issue is an error and no reviewer has accepted the invoice. */
   needsReview: boolean;
+  /** Set when a reviewer accepted the invoice despite its issues; a correction clears it. */
+  approvedAt: Date | null;
+  approvalNote: string | null;
+}
+
+export interface InvoiceCorrectionRecord {
+  field: string;
+  previousValue: unknown;
+  newValue: unknown;
+  note: string | null;
+  createdAt: Date;
+}
+
+export interface InvoiceDetails extends InvoiceRecord {
+  documentId: string;
+  documentStatus: DocumentStatus;
+  /** Newest first. */
+  corrections: InvoiceCorrectionRecord[];
 }
 
 export interface Page<T> {
@@ -111,6 +153,7 @@ export interface DocumentRepository {
   create(document: NewDocument): Promise<void>;
   delete(id: string): Promise<void>;
   findById(id: string): Promise<DocumentDetails | null>;
+  list(filter: DocumentFilter, offset: number, limit: number): Promise<Page<DocumentSummary>>;
   listPages(id: string, offset: number, limit: number): Promise<Page<DocumentPageRecord>>;
   listInvoices(
     id: string,
@@ -120,6 +163,53 @@ export interface DocumentRepository {
   ): Promise<Page<InvoiceRecord>>;
 }
 
+/** process: first run after upload; reprocess: run again; validate: validation only. */
+export type DocumentJobKind = 'process' | 'reprocess' | 'validate';
+
 export interface DocumentQueue {
-  enqueue(documentId: string): Promise<void>;
+  enqueue(documentId: string, kind?: DocumentJobKind): Promise<void>;
+}
+
+/** Documents in these states can be reviewed, corrected and approved. */
+export const REVIEWABLE_STATUSES: readonly DocumentStatus[] = ['COMPLETED', 'NEEDS_REVIEW'];
+
+export type CorrectionOutcome =
+  | { kind: 'not_found' }
+  | { kind: 'busy'; status: DocumentStatus }
+  | { kind: 'unchanged'; invoice: InvoiceDetails }
+  | { kind: 'corrected'; invoice: InvoiceDetails; changed: string[] };
+
+export type ApprovalOutcome<T> =
+  | { kind: 'not_found' }
+  | { kind: 'busy'; status: DocumentStatus }
+  | { kind: 'approved'; result: T };
+
+export type ReprocessOutcome =
+  | { kind: 'not_found' }
+  | { kind: 'busy'; status: DocumentStatus }
+  | { kind: 'has_review_work'; corrections: number; approvals: number }
+  | { kind: 'queued'; previous: ReprocessRollback };
+
+/** What to restore if the reprocessing job cannot be queued. */
+export interface ReprocessRollback {
+  status: DocumentStatus;
+  errorCode: string | null;
+  errorMessage: string | null;
+}
+
+/** Reviewer actions. Each runs in one transaction that locks the document row. */
+export interface ReviewRepository {
+  findInvoice(id: string): Promise<InvoiceDetails | null>;
+  /** Applies the plan made from the current invoice; it is re-validated afterwards. */
+  correctInvoice(
+    id: string,
+    plan: (current: InvoiceRecord) => CorrectionPlan,
+    note: string | undefined,
+  ): Promise<CorrectionOutcome>;
+  approveInvoice(id: string, note: string | undefined): Promise<ApprovalOutcome<InvoiceDetails>>;
+  approveDocument(id: string, note: string | undefined): Promise<ApprovalOutcome<DocumentDetails>>;
+  /** Refused while reviewer work (corrections, approvals) would be lost, unless discarding. */
+  requestReprocess(id: string, discardReviewWork: boolean): Promise<ReprocessOutcome>;
+  /** Undoes requestReprocess when the job could not be queued. */
+  cancelReprocess(id: string, previous: ReprocessRollback): Promise<void>;
 }

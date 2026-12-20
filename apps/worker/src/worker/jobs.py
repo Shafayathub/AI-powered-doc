@@ -11,7 +11,7 @@ from uuid import UUID
 from bullmq import UnrecoverableError
 from pydantic import BaseModel, ConfigDict, Field
 
-from worker.config import PROCESS_DOCUMENT_JOB
+from worker.config import PROCESS_DOCUMENT_JOB, VALIDATE_DOCUMENT_JOB
 from worker.errors import DocumentErrorCode, DocumentProcessingError
 from worker.extraction.ocr import OcrEngine
 from worker.extraction.pipeline import open_reader
@@ -84,7 +84,7 @@ class DocumentProcessor:
         )
 
     async def __call__(self, job: JobLike, _token: str | None = None) -> dict[str, Any]:
-        if job.name != PROCESS_DOCUMENT_JOB:
+        if job.name not in (PROCESS_DOCUMENT_JOB, VALIDATE_DOCUMENT_JOB):
             raise UnknownJobError(f"Unexpected job name {job.name!r} on the documents queue")
         try:
             payload = DocumentJob.model_validate(job.data)
@@ -95,6 +95,9 @@ class DocumentProcessor:
         if document is None:
             raise UnknownJobError(f"Document {payload.document_id} does not exist")
 
+        if job.name == VALIDATE_DOCUMENT_JOB:
+            return await self._revalidate(document.id)
+
         document_id = document.id
         stage = EXTRACTION_STAGE
         started = time.perf_counter()
@@ -102,8 +105,11 @@ class DocumentProcessor:
         def elapsed_ms() -> int:
             return round((time.perf_counter() - started) * 1000)
 
+        if not await self._repository.start_processing(document_id):
+            logger.warning("Skipping job for document %s: it is not queued", document_id)
+            return {"documentId": str(document_id), "status": "SKIPPED"}
+
         try:
-            await self._repository.start_processing(document_id)
             await self._record_event(document_id, stage, "STARTED")
             path = resolve_storage_path(self._storage_dir, document.storage_key)
             summary = await self._extract(document_id, path, document.kind)
@@ -122,6 +128,11 @@ class DocumentProcessor:
                 stage, started = VALIDATION_STAGE, time.perf_counter()
                 await self._record_event(document_id, stage, "STARTED")
                 verdict = await self._validator.run(document_id)
+                if not verdict.applied:  # e.g. the stall sweeper failed it meanwhile
+                    await self._record_event(
+                        document_id, stage, "FAILED", "document no longer processing", elapsed_ms()
+                    )
+                    return {"documentId": str(document_id), "status": "SKIPPED"}
                 final_status = verdict.status
                 await self._record_event(
                     document_id, stage, "SUCCEEDED", verdict.message, elapsed_ms()
@@ -153,6 +164,38 @@ class DocumentProcessor:
 
         await self._repository.complete(document_id, final_status)
         return {"documentId": str(document_id), "status": final_status}
+
+    async def _revalidate(self, document_id: UUID) -> dict[str, Any]:
+        """Validation only, after a correction; the extracted data is left as it is."""
+        if self._validator is None:
+            raise UnknownJobError("Validation is not configured in this worker")
+        started = time.perf_counter()
+        await self._record_event(document_id, VALIDATION_STAGE, "STARTED", "after a correction")
+        try:
+            verdict = await self._validator.run(document_id, revalidation=True)
+        except Exception as error:
+            logger.exception("Re-validation of document %s failed", document_id)
+            await self._record_event(
+                document_id,
+                VALIDATION_STAGE,
+                "FAILED",
+                f"Unexpected error: {type(error).__name__}",
+                round((time.perf_counter() - started) * 1000),
+            )
+            raise
+        skipped = "skipped: the document changed meanwhile; a newer check or the reviewer wins"
+        await self._record_event(
+            document_id,
+            VALIDATION_STAGE,
+            "SUCCEEDED",
+            verdict.message if verdict.applied else skipped,
+            round((time.perf_counter() - started) * 1000),
+        )
+        return {
+            "documentId": str(document_id),
+            "status": verdict.status,
+            "applied": verdict.applied,
+        }
 
     async def _record_event(
         self,

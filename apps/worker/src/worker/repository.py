@@ -19,6 +19,7 @@ from worker.validation.validator import (
     InvoiceRef,
     InvoiceValidation,
     PossibleDuplicateQuery,
+    SaveGuard,
     ValidationInput,
 )
 
@@ -33,7 +34,7 @@ class DocumentRecord:
 class DocumentRepository(Protocol):
     async def get_document(self, document_id: UUID) -> DocumentRecord | None: ...
 
-    async def start_processing(self, document_id: UUID) -> None: ...
+    async def start_processing(self, document_id: UUID) -> bool: ...
 
     async def set_page_count(self, document_id: UUID, page_count: int) -> None: ...
 
@@ -57,6 +58,10 @@ STALLED_MESSAGE = (
     "Processing stopped unexpectedly (the worker may have crashed or run out of memory). "
     "It can be retried later."
 )
+
+
+class _StaleVerdict(Exception):
+    """Raised inside save_validation to roll back a verdict based on outdated data."""
 
 
 def _text(value: object) -> str | None:
@@ -92,8 +97,23 @@ class PostgresDocumentRepository:
             return None
         return DocumentRecord(id=row[0], kind=DocumentKind(row[1]), storage_key=row[2])
 
-    async def start_processing(self, document_id: UUID) -> None:
+    async def start_processing(self, document_id: UUID) -> bool:
+        """Claims the document and clears earlier results.
+
+        Only a QUEUED document (or a PROCESSING one, when BullMQ retries a crashed attempt) is
+        claimed. A stray job for a finished document - e.g. one queued although the API reported
+        the queue as unavailable and restored the document - must not wipe reviewed data.
+        """
         async with self._pool.connection() as conn, conn.transaction():
+            claimed = await (
+                await conn.execute(
+                    "SELECT 1 FROM documents WHERE id = %s AND status IN ('QUEUED', 'PROCESSING') "
+                    "FOR UPDATE",
+                    (document_id,),
+                )
+            ).fetchone()
+            if claimed is None:
+                return False
             await conn.execute("DELETE FROM document_pages WHERE document_id = %s", (document_id,))
             await conn.execute("DELETE FROM invoices WHERE document_id = %s", (document_id,))
             await conn.execute(
@@ -102,11 +122,12 @@ class PostgresDocumentRepository:
                 SET status = 'PROCESSING', processing_started_at = now(),
                     processing_completed_at = NULL, error_code = NULL, error_message = NULL,
                     page_count = NULL, processed_pages = 0, extraction_warnings = '{}',
-                    issues = '[]', updated_at = now()
+                    issues = '[]', approved_at = NULL, approval_note = NULL, updated_at = now()
                 WHERE id = %s
                 """,
                 (document_id,),
             )
+            return True
 
     async def set_page_count(self, document_id: UUID, page_count: int) -> None:
         async with self._pool.connection() as conn:
@@ -265,7 +286,9 @@ class PostgresDocumentRepository:
         async with self._pool.connection() as conn:
             document = await (
                 await conn.execute(
-                    "SELECT extraction_warnings FROM documents WHERE id = %s", (document_id,)
+                    "SELECT extraction_warnings, approved_at IS NOT NULL FROM documents "
+                    "WHERE id = %s",
+                    (document_id,),
                 )
             ).fetchone()
             earlier_file = await (
@@ -283,7 +306,8 @@ class PostgresDocumentRepository:
                 await conn.execute(
                     f"""
                     SELECT id, sequence, method, page_start, page_end, sheet_name, source_rows,
-                           line_items, field_status, warnings, {columns}
+                           line_items, field_status, warnings, approved_at IS NOT NULL,
+                           updated_at, {columns}
                     FROM invoices WHERE document_id = %s ORDER BY sequence
                     """,
                     (document_id,),
@@ -301,13 +325,16 @@ class PostgresDocumentRepository:
                 line_items=[_line_item(item) for item in row[7] or []],
                 field_status=row[8] or {},
                 warnings=list(row[9] or []),
-                values=dict(zip(INVOICE_FIELDS, row[10:], strict=True)),
+                approved=row[10],
+                version=row[11],
+                values=dict(zip(INVOICE_FIELDS, row[12:], strict=True)),
             )
             for row in rows
         ]
         return ValidationInput(
             document_id=document_id,
             extraction_warnings=list(document[0] or []) if document else [],
+            document_approved=bool(document[1]) if document else False,
             invoices=invoices,
             earlier_file=(
                 InvoiceRef(earlier_file[0], earlier_file[0], earlier_file[1], 0)
@@ -376,35 +403,75 @@ class PostgresDocumentRepository:
         ]
 
     async def save_validation(
-        self, document_id: UUID, results: list[InvoiceValidation], document_issues: list[Issue]
-    ) -> None:
-        params = [
-            (
-                Jsonb([issue.to_json() for issue in result.issues]),
-                result.needs_review,
-                result.supplier_key,
-                result.duplicate_key,
-                result.invoice_id,
-                document_id,
-            )
-            for result in results
-        ]
-        async with self._pool.connection() as conn, conn.transaction():
-            if params:
-                async with conn.cursor() as cursor:
-                    await cursor.executemany(
+        self,
+        document_id: UUID,
+        results: list[InvoiceValidation],
+        document_issues: list[Issue],
+        guard: SaveGuard,
+    ) -> bool:
+        """One transaction under the document row lock the API also takes for reviewer actions.
+
+        Returns False, saving nothing, when the document left the expected states, its approval
+        changed, or any invoice was changed since validation read it (updated_at differs).
+        """
+        try:
+            async with self._pool.connection() as conn, conn.transaction():
+                document = await (
+                    await conn.execute(
+                        "SELECT status::text, approved_at IS NOT NULL FROM documents "
+                        "WHERE id = %s FOR UPDATE",
+                        (document_id,),
+                    )
+                ).fetchone()
+                if (
+                    document is None
+                    or document[0] not in guard.statuses
+                    or document[1] != guard.document_approved
+                ):
+                    return False
+                current = await (
+                    await conn.execute(
+                        "SELECT count(*) FROM invoices WHERE document_id = %s", (document_id,)
+                    )
+                ).fetchone()
+                if current is None or current[0] != len(results):
+                    return False
+                for result in results:
+                    cursor = await conn.execute(
                         """
                         UPDATE invoices
                         SET issues = %s, needs_review = %s, supplier_key = %s,
                             duplicate_key = %s, updated_at = now()
-                        WHERE id = %s AND document_id = %s
+                        WHERE id = %s AND document_id = %s AND updated_at = %s
                         """,
-                        params,
+                        (
+                            Jsonb([issue.to_json() for issue in result.issues]),
+                            result.needs_review,
+                            result.supplier_key,
+                            result.duplicate_key,
+                            result.invoice_id,
+                            document_id,
+                            result.version,
+                        ),
                     )
-            await conn.execute(
-                "UPDATE documents SET issues = %s, updated_at = now() WHERE id = %s",
-                (Jsonb([issue.to_json() for issue in document_issues]), document_id),
-            )
+                    if cursor.rowcount != 1:
+                        raise _StaleVerdict
+                await conn.execute(
+                    """
+                    UPDATE documents
+                    SET issues = %s, status = COALESCE(%s::"DocumentStatus", status),
+                        updated_at = now()
+                    WHERE id = %s
+                    """,
+                    (
+                        Jsonb([issue.to_json() for issue in document_issues]),
+                        guard.final_status,
+                        document_id,
+                    ),
+                )
+                return True
+        except _StaleVerdict:
+            return False  # the transaction was rolled back
 
     async def touch(self, document_id: UUID) -> None:
         async with self._pool.connection() as conn:

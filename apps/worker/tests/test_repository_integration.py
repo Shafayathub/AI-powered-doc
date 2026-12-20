@@ -318,6 +318,10 @@ async def test_validation_results_are_saved_and_earlier_invoices_found(
                 (first,),
             )
             await conn.execute("UPDATE documents SET sha256 = 'same' WHERE id = %s", (second,))
+            await conn.execute(  # validation runs as part of processing
+                "UPDATE documents SET status = 'PROCESSING' WHERE id = ANY(%s)",
+                ([first, second],),
+            )
         await repository.replace_invoices(first, [record("INV-7")])
         await repository.replace_invoices(second, [record("inv 7")])
         async with pool.connection() as conn:  # keys exist before validation runs
@@ -364,7 +368,10 @@ async def test_validation_results_are_saved_and_earlier_invoices_found(
         assert doc[1] == ["llm_unavailable"]
 
         await repository.complete(second, "NEEDS_REVIEW")
-        await repository.start_processing(second)  # reprocessing clears validation results
+        assert await repository.start_processing(second) is False  # finished: not claimed
+        async with pool.connection() as conn:
+            await conn.execute("UPDATE documents SET status = 'QUEUED' WHERE id = %s", (second,))
+        assert await repository.start_processing(second) is True  # reprocessing clears results
         async with pool.connection() as conn:
             cleared = await (
                 await conn.execute(
@@ -411,3 +418,82 @@ async def test_lookalikes_are_found_in_sql_by_supplier_date_and_total(
     finally:
         await _cleanup(pool, first)
         await _cleanup(pool, second)
+
+
+async def test_approvals_load_and_revalidation_respects_reprocessing(
+    pool: AsyncConnectionPool,
+) -> None:
+    from decimal import Decimal
+
+    from worker.invoices.schema import (
+        ExtractionMethod,
+        FieldSource,
+        FieldState,
+        FieldStatus,
+        GroundedFields,
+        InvoiceRecord,
+    )
+
+    repository = PostgresDocumentRepository(pool)
+    document_id = await _insert_document(pool, "PDF", f"documents/{uuid4()}.pdf")
+    try:
+        values = {"invoice_number": "A-1", "total_amount": Decimal("5")}
+        state = FieldState(FieldStatus.EXTRACTED, FieldSource.LLM)
+        fields = GroundedFields(values, {k: state for k in values})
+        await repository.replace_invoices(
+            document_id, [InvoiceRecord(ExtractionMethod.LLM, fields, "m", 1, 1, sequence=1)]
+        )
+        async with pool.connection() as conn:
+            await conn.execute(
+                "UPDATE invoices SET approved_at = now() WHERE document_id = %s", (document_id,)
+            )
+            await conn.execute(
+                "UPDATE documents SET approved_at = now(), status = 'NEEDS_REVIEW' WHERE id = %s",
+                (document_id,),
+            )
+        data = await repository.load_validation_input(document_id)
+        assert data.document_approved is True
+        assert [i.approved for i in data.invoices] == [True]
+
+        from worker.validation.validator import DocumentValidator
+
+        validator = DocumentValidator(repository)
+        verdict = await validator.run(document_id, revalidation=True)
+        assert verdict.applied and verdict.status == "COMPLETED"  # approvals respected
+
+        # A reviewer changes the invoice after validation read it: the verdict is dropped.
+        data = await repository.load_validation_input(document_id)
+        async with pool.connection() as conn:
+            await conn.execute(
+                "UPDATE invoices SET total_amount = 6, updated_at = now() WHERE document_id = %s",
+                (document_id,),
+            )
+        from worker.validation.validator import InvoiceValidation, SaveGuard
+
+        stale = [InvoiceValidation(i.id, None, None, [], version=i.version) for i in data.invoices]
+        guard = SaveGuard(("COMPLETED", "NEEDS_REVIEW"), True, "COMPLETED")
+        assert await repository.save_validation(document_id, stale, [], guard) is False
+        # ...and so is one that assumed a document approval that was withdrawn meanwhile.
+        fresh = await repository.load_validation_input(document_id)
+        current = [
+            InvoiceValidation(i.id, None, None, [], version=i.version) for i in fresh.invoices
+        ]
+        withdrawn = SaveGuard(("COMPLETED", "NEEDS_REVIEW"), False, "COMPLETED")
+        assert await repository.save_validation(document_id, current, [], withdrawn) is False
+        # A re-validation never touches a document that is queued for reprocessing.
+        async with pool.connection() as conn:
+            await conn.execute(
+                "UPDATE documents SET status = 'QUEUED' WHERE id = %s", (document_id,)
+            )
+        assert await repository.save_validation(document_id, current, [], guard) is False
+
+        await repository.start_processing(document_id)  # reprocessing withdraws approval
+        async with pool.connection() as conn:
+            row = await (
+                await conn.execute(
+                    "SELECT approved_at FROM documents WHERE id = %s", (document_id,)
+                )
+            ).fetchone()
+        assert row == (None,)
+    finally:
+        await _cleanup(pool, document_id)

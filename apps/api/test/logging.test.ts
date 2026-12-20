@@ -23,6 +23,7 @@ describe('request logging', () => {
       healthChecks: [],
       documents: {
         repository: new InMemoryDocuments(),
+        review: new InMemoryDocuments(),
         queue: new InMemoryDocuments(),
         storage: await createLocalStorage(path.join(os.tmpdir(), 'doc-intel-logging-test')),
         maxUploadBytes: 1024,

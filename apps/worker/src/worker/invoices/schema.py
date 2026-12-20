@@ -18,12 +18,14 @@ class FieldStatus(StrEnum):
     MISSING = "missing"
     REJECTED = "rejected"
     AMBIGUOUS = "ambiguous"
+    CORRECTED = "corrected"
 
 
 class FieldSource(StrEnum):
     LLM = "llm"
     RULES = "rules"
     TABLE = "table"
+    MANUAL = "manual"
 
 
 TEXT_FIELDS = (

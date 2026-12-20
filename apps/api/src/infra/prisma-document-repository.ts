@@ -43,6 +43,46 @@ export function createPrismaDocumentRepository(prisma: PrismaClient): DocumentRe
       return { ...details, issues: toIssues(issues), invoiceCount: _count.invoices, reviewCount };
     },
 
+    async list(filter, offset, limit) {
+      const where = filter.status === undefined ? {} : { status: filter.status };
+      const [total, rows] = await prisma.$transaction([
+        prisma.document.count({ where }),
+        prisma.document.findMany({
+          where,
+          orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+          skip: offset,
+          take: limit,
+          select: {
+            id: true,
+            originalName: true,
+            kind: true,
+            sizeBytes: true,
+            status: true,
+            pageCount: true,
+            processedPages: true,
+            errorCode: true,
+            createdAt: true,
+            processingCompletedAt: true,
+            _count: { select: { invoices: true } },
+          },
+        }),
+      ]);
+      const flagged = await prisma.invoice.groupBy({
+        by: ['documentId'],
+        where: { documentId: { in: rows.map((row) => row.id) }, needsReview: true },
+        _count: { _all: true },
+      });
+      const reviewCounts = new Map(flagged.map((g) => [g.documentId, g._count._all]));
+      return {
+        total,
+        items: rows.map(({ _count, ...row }) => ({
+          ...row,
+          invoiceCount: _count.invoices,
+          reviewCount: reviewCounts.get(row.id) ?? 0,
+        })),
+      };
+    },
+
     async listPages(id, offset, limit) {
       const [total, items] = await prisma.$transaction([
         prisma.documentPage.count({ where: { documentId: id } }),

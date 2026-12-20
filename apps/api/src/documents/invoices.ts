@@ -34,6 +34,8 @@ export interface InvoiceRow {
   warnings: string[];
   issues: unknown;
   needsReview: boolean;
+  approvedAt: Date | null;
+  approvalNote: string | null;
 }
 
 /** Trailing zeros come from the NUMERIC(18,4) column, not the document: 1200.5000 -> 1200.5. */
@@ -76,6 +78,8 @@ export function toInvoiceRecord(row: InvoiceRow): InvoiceRecord {
     warnings: row.warnings,
     issues: toIssues(row.issues),
     needsReview: row.needsReview,
+    approvedAt: row.approvedAt,
+    approvalNote: row.approvalNote,
   };
 }
 

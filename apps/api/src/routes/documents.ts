@@ -1,33 +1,38 @@
+import { DOCUMENT_STATUSES } from '@repo/shared';
 import { Router, type RequestHandler } from 'express';
 import multer from 'multer';
 import { z } from 'zod';
 import { ingestUploads, type UploadedFile } from '../documents/ingest.js';
 import type { FileStorage } from '../documents/storage.js';
-import type { DocumentQueue, DocumentRepository } from '../documents/types.js';
+import {
+  REVIEWABLE_STATUSES,
+  type DocumentQueue,
+  type DocumentRepository,
+  type ReviewRepository,
+} from '../documents/types.js';
 import { HttpError } from '../http-error.js';
+import {
+  booleanQuery,
+  idParamsSchema,
+  noteBodySchema,
+  pageQuerySchema,
+  parseOrThrow,
+} from './parse.js';
 
 export interface DocumentsRouterOptions {
   repository: DocumentRepository;
+  review: ReviewRepository;
   queue: DocumentQueue;
   storage: FileStorage;
   maxUploadBytes: number;
   maxFilesPerUpload: number;
 }
 
-const idParamsSchema = z.object({ id: z.uuid() });
-// Query strings are text: only the literal words true/false are accepted.
-const booleanQuery = z.enum(['true', 'false']).transform((value) => value === 'true');
-const pageQuerySchema = z.object({
-  offset: z.coerce.number().int().min(0).default(0),
-  limit: z.coerce.number().int().min(1).max(100).default(20),
-});
 const invoiceQuerySchema = pageQuerySchema.extend({ needsReview: booleanQuery.optional() });
-
-function parseOrThrow<T>(schema: z.ZodType<T>, value: unknown, what: string): T {
-  const result = schema.safeParse(value);
-  if (!result.success) throw new HttpError(400, `Invalid ${what}`);
-  return result.data;
-}
+const documentQuerySchema = pageQuerySchema.extend({
+  status: z.enum(DOCUMENT_STATUSES).optional(),
+});
+const reprocessBodySchema = z.object({ discardReviewWork: z.boolean().default(false) }).strict();
 
 function uploadMiddleware(options: DocumentsRouterOptions): RequestHandler {
   const maxMb = Math.round(options.maxUploadBytes / (1024 * 1024));
@@ -61,7 +66,7 @@ function uploadMiddleware(options: DocumentsRouterOptions): RequestHandler {
 }
 
 export function createDocumentsRouter(options: DocumentsRouterOptions): Router {
-  const { repository, queue, storage } = options;
+  const { repository, review, queue, storage } = options;
   const router = Router();
 
   router.post('/documents', uploadMiddleware(options), async (req, res) => {
@@ -80,6 +85,68 @@ export function createDocumentsRouter(options: DocumentsRouterOptions): Router {
     } finally {
       await Promise.all(files.map((file) => storage.discard(file.path)));
     }
+  });
+
+  router.get('/documents', async (req, res) => {
+    const { offset, limit, status } = parseOrThrow(documentQuerySchema, req.query, 'document list');
+    const page = await repository.list({ status }, offset, limit);
+    res.json({ ...page, offset, limit });
+  });
+
+  router.post('/documents/:id/reprocess', async (req, res) => {
+    const { id } = parseOrThrow(idParamsSchema, req.params, 'document id');
+    const { discardReviewWork } = parseOrThrow(reprocessBodySchema, req.body ?? {}, 'request');
+    const outcome = await review.requestReprocess(id, discardReviewWork);
+    switch (outcome.kind) {
+      case 'not_found':
+        throw new HttpError(404, 'Document not found');
+      case 'busy':
+        throw new HttpError(409, `The document is already ${outcome.status.toLowerCase()}`);
+      case 'has_review_work':
+        throw new HttpError(
+          409,
+          `Reprocessing replaces the extracted invoices and discards ${outcome.corrections} ` +
+            `manual correction(s) and ${outcome.approvals} approval(s). ` +
+            'Send {"discardReviewWork": true} to go ahead.',
+        );
+      case 'queued':
+        try {
+          await queue.enqueue(id, 'reprocess');
+        } catch (err) {
+          req.log.error({ err, documentId: id }, 'Could not queue reprocessing');
+          await review.cancelReprocess(id, outcome.previous);
+          throw new HttpError(503, 'The processing queue is unavailable; try again shortly');
+        }
+        res.status(202).json({ id, status: 'QUEUED' });
+    }
+  });
+
+  /** Validates again without re-extracting, e.g. when queueing failed after a correction. */
+  router.post('/documents/:id/revalidate', async (req, res) => {
+    const { id } = parseOrThrow(idParamsSchema, req.params, 'document id');
+    const document = await repository.findById(id);
+    if (!document) throw new HttpError(404, 'Document not found');
+    if (!REVIEWABLE_STATUSES.includes(document.status)) {
+      throw new HttpError(409, `A ${document.status.toLowerCase()} document cannot be validated`);
+    }
+    try {
+      await queue.enqueue(id, 'validate');
+    } catch (err) {
+      req.log.error({ err, documentId: id }, 'Could not queue validation');
+      throw new HttpError(503, 'The processing queue is unavailable; try again shortly');
+    }
+    res.status(202).json({ id, validationQueued: true });
+  });
+
+  router.post('/documents/:id/approve', async (req, res) => {
+    const { id } = parseOrThrow(idParamsSchema, req.params, 'document id');
+    const { note } = parseOrThrow(noteBodySchema, req.body ?? {}, 'request');
+    const outcome = await review.approveDocument(id, note);
+    if (outcome.kind === 'not_found') throw new HttpError(404, 'Document not found');
+    if (outcome.kind === 'busy') {
+      throw new HttpError(409, `A ${outcome.status.toLowerCase()} document cannot be approved`);
+    }
+    res.json(outcome.result);
   });
 
   router.get('/documents/:id', async (req, res) => {

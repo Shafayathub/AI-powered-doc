@@ -2,7 +2,7 @@
 
 Upload invoices, receipts, scanned PDFs, images and spreadsheets; extract invoice data with OCR + an LLM; validate it; search it through an API and a web UI.
 
-> Status: **Milestone 4 — validation and review flags.** See [`.claude/prds/document-intelligence-system.prd.md`](.claude/prds/document-intelligence-system.prd.md) for requirements and milestones.
+> Status: **Milestone 5 — corrections, approvals and reprocessing through the API.** See [`.claude/prds/document-intelligence-system.prd.md`](.claude/prds/document-intelligence-system.prd.md) for requirements and milestones.
 
 ## Repository layout
 
@@ -59,6 +59,29 @@ curl "http://localhost:4000/api/v1/documents/<id>/pages?offset=0&limit=20" -H "x
 # dates are YYYY-MM-DD, fieldStatus says how each value was obtained, and issues /
 # needsReview carry the validation result.
 curl "http://localhost:4000/api/v1/documents/<id>/invoices?offset=0&limit=20" -H "x-api-key: $API_KEY"
+
+# All documents, newest first; filter by status (QUEUED, PROCESSING, COMPLETED, NEEDS_REVIEW, FAILED)
+curl "http://localhost:4000/api/v1/documents?status=NEEDS_REVIEW&limit=50" -H "x-api-key: $API_KEY"
+
+# One invoice with its correction history
+curl http://localhost:4000/api/v1/invoices/<invoiceId> -H "x-api-key: $API_KEY"
+
+# Correct values (null clears a field) and/or replace the line items; validation re-runs
+curl -X PATCH http://localhost:4000/api/v1/invoices/<invoiceId> -H "x-api-key: $API_KEY" \
+  -H "content-type: application/json" \
+  -d '{"values": {"totalAmount": "1200.00", "dueDate": "2024-06-13"}, "note": "Checked the PDF"}'
+
+# Accept an invoice, or a document's document-level issues, as they are
+curl -X POST http://localhost:4000/api/v1/invoices/<invoiceId>/approve -H "x-api-key: $API_KEY" \
+  -H "content-type: application/json" -d '{"note": "Known duplicate, paid once"}'
+curl -X POST http://localhost:4000/api/v1/documents/<id>/approve -H "x-api-key: $API_KEY"
+
+# Process a document again (e.g. after a failure). Refused while it is queued or processing,
+# and when it has corrections or approvals unless you send {"discardReviewWork": true}.
+curl -X POST http://localhost:4000/api/v1/documents/<id>/reprocess -H "x-api-key: $API_KEY"
+
+# Validate again without re-extracting (e.g. if queueing failed after a correction)
+curl -X POST http://localhost:4000/api/v1/documents/<id>/revalidate -H "x-api-key: $API_KEY"
 ```
 
 ## How documents are processed
@@ -125,6 +148,21 @@ An invoice with any `error` gets `needsReview: true`. A document with such an in
 **Duplicates** are matched on a normalised key: the supplier name without case, accents, punctuation or legal suffixes (`ACME Supplies Ltd.` = `Acme Supplies Limited`), plus the invoice number without case or punctuation (`INV-0042` = `inv 0042`, but not `INV-042`). The first occurrence counts as the original and only later ones are flagged; the issue names the document where it was first seen. Different invoice numbers are never treated as duplicates, even with identical amounts.
 
 Known limits: documents are compared only with documents uploaded before them. If an earlier upload finishes extraction after a later one has already been validated, that duplicate is missed. Two adjacent pages with the same invoice number are read as one two-page invoice, not as a duplicate.
+
+## Reviewing and correcting
+
+1. **Correct** with `PATCH /invoices/:id`:
+   - **Formats:** amounts are decimal strings (`"1200.50"`, at most 4 decimals), dates are `YYYY-MM-DD`, currency is a 3-letter code, and `null` clears a field. `lineItems` replaces the whole list.
+   - **Only real changes count:** a field whose value really changes gets `fieldStatus` `corrected` (source `manual`), and one history row with the old value, new value and note. Sending `1200.50` for a stored `1200.5` changes nothing.
+   - **Answers:** `202` when something changed, with `validationQueued`. `200` with `changed: []` when nothing did. `409` while the document is queued or processing. If `validationQueued` is `false` (the queue was down), `POST /documents/:id/revalidate` queues the check again.
+2. **Validation re-runs in the background:** the worker's `validate-document` job runs only validation, not text or invoice extraction. Until it finishes, the invoice keeps `needsReview: true`, because an unchecked value is not trusted. Duplicate keys are recomputed from the corrected supplier and invoice number.
+3. **Approve** what remains. `POST /invoices/:id/approve` accepts an invoice with its issues; they stay visible but no longer block. `POST /documents/:id/approve` does the same for document-level errors such as "no invoice found". A later correction withdraws the invoice's approval. When nothing is left to review, the document becomes `COMPLETED`.
+4. **Reprocess** with `POST /documents/:id/reprocess`:
+   - It extracts the document again from the stored file, which replaces its invoices, corrections and approvals.
+   - It is refused while the document is queued or processing, and refused when corrections or approvals exist unless the request says `discardReviewWork: true`. What was discarded is written to the document's history (stage `reprocess_requested`).
+   - If the queue is down, the document goes back to its previous state and the API answers `503`.
+
+Corrections, approvals and reprocess requests each run in one database transaction that locks the document row, so they can't interleave with each other. The worker saves a validation result under the same lock, and only if nothing it read has changed since: no invoice edited or approved, and no change to the document's approval or status. Otherwise the result is dropped, and the newer check or the reviewer's action wins. A processing job only claims a document that is queued (or still processing, on a retry), so a stray job can never wipe a reviewed document.
 
 **Models (free tiers):** Gemini `gemini-3.5-flash-lite` first, then OpenRouter `z-ai/glm-5.3:free` as a fallback (`LLM_PROVIDERS`). Requests are paced per provider (`LLM_REQUESTS_PER_MINUTE`) and capped per UTC day (`GEMINI_DAILY_LIMIT`, `OPENROUTER_DAILY_LIMIT`). They are retried on rate limits and server errors. A provider that refuses a request is paused, one whose daily quota is spent waits until UTC midnight, and one whose key is rejected is switched off. Answers are cached in `llm_responses`, so reprocessing a document costs no quota. Text inside documents is treated as data: the prompt tells the model to ignore instructions it contains, and grounding blocks invented values either way.
 
