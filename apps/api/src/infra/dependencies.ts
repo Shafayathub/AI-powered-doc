@@ -5,14 +5,16 @@ import { Redis } from 'ioredis';
 import type { Env } from '../config/env.js';
 import { resolveFromRepoRoot } from '../config/paths.js';
 import { createLocalStorage, type FileStorage } from '../documents/storage.js';
-import type { DocumentQueue, DocumentRepository } from '../documents/types.js';
+import type { DocumentQueue, DocumentRepository, ReviewRepository } from '../documents/types.js';
 import type { HealthCheck } from '../routes/health.js';
 import { createBullmqDocumentQueue } from './bullmq-document-queue.js';
 import { createPrismaDocumentRepository } from './prisma-document-repository.js';
+import { createPrismaReviewRepository } from './prisma-review-repository.js';
 
 export interface Dependencies {
   healthChecks: HealthCheck[];
   repository: DocumentRepository;
+  review: ReviewRepository;
   queue: DocumentQueue;
   storage: FileStorage;
   close: () => Promise<void>;
@@ -24,13 +26,15 @@ export async function createDependencies(env: Env): Promise<Dependencies> {
   const redis = new Redis(env.REDIS_URL, { maxRetriesPerRequest: 1, enableOfflineQueue: false });
   const documentQueue = new Queue<DocumentJob>(QUEUE_NAMES.documents, { connection: redis });
   const storage = await createLocalStorage(resolveFromRepoRoot(env.STORAGE_DIR));
+  const repository = createPrismaDocumentRepository(prisma);
 
   return {
     healthChecks: [
       { name: 'database', check: () => prisma.$queryRaw`SELECT 1` },
       { name: 'redis', check: () => redis.ping() },
     ],
-    repository: createPrismaDocumentRepository(prisma),
+    repository,
+    review: createPrismaReviewRepository(prisma, repository),
     queue: createBullmqDocumentQueue(documentQueue),
     storage,
     close: async () => {

@@ -250,6 +250,8 @@ describe('GET /api/v1/documents/:id/invoices', () => {
           ]
         : [],
     needsReview: sequence === 2,
+    approvedAt: null,
+    approvalNote: null,
   });
 
   it('lists the invoices found in a document, in order', async () => {

@@ -31,8 +31,15 @@ export type InvoiceField = (typeof INVOICE_FIELDS)[number];
  * rejected: a value was proposed but could not be found in the source, so it was discarded.
  * ambiguous: present but open to more than one reading (e.g. 03/04/2024); needs a person.
  */
-export const FIELD_STATUSES = ['extracted', 'missing', 'rejected', 'ambiguous'] as const;
+/** corrected: set by a reviewer (source manual); it replaces whatever was extracted. */
+export const FIELD_STATUSES = [
+  'extracted',
+  'missing',
+  'rejected',
+  'ambiguous',
+  'corrected',
+] as const;
 export type FieldStatus = (typeof FIELD_STATUSES)[number];
 
-export const FIELD_SOURCES = ['llm', 'rules', 'table'] as const;
+export const FIELD_SOURCES = ['llm', 'rules', 'table', 'manual'] as const;
 export type FieldSource = (typeof FIELD_SOURCES)[number];

@@ -1,3 +1,5 @@
+import type { InvoiceRecord } from '../src/documents/types.js';
+
 /** Minimal byte sequences that carry each format's magic signature. */
 export const PDF_BYTES = Buffer.from('%PDF-1.7\n1 0 obj\n<<>>\nendobj\ntrailer\n<<>>\n%%EOF\n');
 export const PNG_BYTES = Buffer.from(
@@ -16,3 +18,41 @@ export const OLE_BYTES = Buffer.concat([
 ]);
 export const CSV_BYTES = Buffer.from('invoice_number,total\nINV-1,100.00\n');
 export const EXE_BYTES = Buffer.concat([Buffer.from('MZ'), Buffer.alloc(128)]);
+
+/** An extracted invoice as the API returns it; override any field. */
+export function invoiceRecord(
+  sequence: number,
+  overrides: Partial<InvoiceRecord> = {},
+): InvoiceRecord {
+  return {
+    id: `00000000-0000-4000-8000-00000000000${sequence}`,
+    sequence,
+    pageStart: sequence,
+    pageEnd: sequence,
+    sheetName: null,
+    sourceRows: [],
+    method: 'LLM',
+    model: 'gemini/gemini-3.5-flash-lite',
+    invoiceNumber: `INV-${sequence}`,
+    invoiceDate: '2024-03-15',
+    dueDate: null,
+    supplierName: 'ACME Supplies Ltd',
+    supplierAddress: null,
+    supplierTaxId: null,
+    customerName: null,
+    customerAddress: null,
+    poNumber: null,
+    currency: 'USD',
+    subtotal: '1000',
+    taxAmount: '200.5',
+    totalAmount: '1200.5',
+    lineItems: [],
+    fieldStatus: { invoiceNumber: { status: 'extracted', source: 'llm' } },
+    warnings: [],
+    issues: [],
+    needsReview: false,
+    approvedAt: null,
+    approvalNote: null,
+    ...overrides,
+  };
+}

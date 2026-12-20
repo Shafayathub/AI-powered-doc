@@ -50,6 +50,8 @@ class StoredInvoice:
     page_end: int | None = None
     sheet_name: str | None = None
     source_rows: list[int] = field(default_factory=list)
+    approved: bool = False  # a reviewer accepted it as it is
+    version: object = None  # updated_at when read; the verdict is saved only if unchanged
 
     def amount(self, name: str) -> Decimal | None:
         value = self.values.get(name)

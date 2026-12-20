@@ -263,3 +263,72 @@ async def test_validation_decides_the_final_status(
     assert [d.code for d in state.document_issues] == [IssueCode.MODEL_UNAVAILABLE]
     assert state.events[-1][:2] == ("validation", "SUCCEEDED")
     assert state.events[-2][:2] == ("validation", "STARTED")
+
+
+async def test_a_validate_job_revalidates_without_touching_the_extraction(
+    storage: Path, ocr_engine: RapidOcrEngine
+) -> None:
+    from worker.config import VALIDATE_DOCUMENT_JOB
+    from worker.invoices.extractor import InvoiceExtractor
+    from worker.validation.validator import DocumentValidator
+
+    repository = FakeRepository()
+    document_id, path = _setup(repository, storage, DocumentKind.PDF, "invoice.pdf")
+    digital_pdf(path, pages=1)
+    processor = DocumentProcessor(
+        repository,
+        storage,
+        ocr_engine,
+        invoice_extractor=InvoiceExtractor(repository, llm=None),
+        validator=DocumentValidator(repository),
+    )
+    await processor(FakeJob(data={"documentId": str(document_id)}))
+    state = repository.documents[document_id]
+    pages, invoices = dict(state.pages), list(state.invoices)
+    events_before = len(state.events)
+
+    result = await processor(
+        FakeJob(data={"documentId": str(document_id)}, name=VALIDATE_DOCUMENT_JOB)
+    )
+
+    assert result["applied"] is True and result["status"] == state.status
+    assert state.pages == pages and state.invoices == invoices  # nothing re-extracted
+    assert [(s, st) for s, st, _ in state.events[events_before:]] == [
+        ("validation", "STARTED"),
+        ("validation", "SUCCEEDED"),
+    ]
+
+
+async def test_a_validate_job_does_not_override_a_document_being_reprocessed(
+    storage: Path, ocr_engine: RapidOcrEngine
+) -> None:
+    from worker.config import VALIDATE_DOCUMENT_JOB
+    from worker.validation.validator import DocumentValidator
+
+    repository = FakeRepository()
+    document_id, _ = _setup(repository, storage, DocumentKind.PDF, "invoice.pdf")
+    repository.documents[document_id].status = "QUEUED"
+    processor = DocumentProcessor(
+        repository, storage, ocr_engine, validator=DocumentValidator(repository)
+    )
+    result = await processor(
+        FakeJob(data={"documentId": str(document_id)}, name=VALIDATE_DOCUMENT_JOB)
+    )
+    assert result["applied"] is False
+    assert repository.documents[document_id].status == "QUEUED"
+    assert "skipped" in (repository.documents[document_id].events[-1][2] or "")
+
+
+async def test_a_job_for_a_finished_document_does_not_wipe_it(
+    storage: Path, ocr_engine: RapidOcrEngine
+) -> None:
+    repository = FakeRepository()
+    document_id, path = _setup(repository, storage, DocumentKind.PDF, "invoice.pdf")
+    digital_pdf(path, pages=1)
+    repository.documents[document_id].status = "COMPLETED"
+    result = await DocumentProcessor(repository, storage, ocr_engine)(
+        FakeJob(data={"documentId": str(document_id)})
+    )
+    assert result["status"] == "SKIPPED"
+    assert repository.documents[document_id].status == "COMPLETED"
+    assert repository.documents[document_id].pages == {}  # nothing was extracted

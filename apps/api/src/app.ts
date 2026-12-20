@@ -7,6 +7,7 @@ import { requireApiKey } from './middleware/api-key.js';
 import { errorHandler, notFoundHandler } from './middleware/errors.js';
 import { createDocumentsRouter, type DocumentsRouterOptions } from './routes/documents.js';
 import { createHealthRouter, type HealthCheck } from './routes/health.js';
+import { createInvoicesRouter } from './routes/invoices.js';
 
 export interface AppOptions {
   apiKey: string;
@@ -36,6 +37,7 @@ export function createApp({
   const v1 = express.Router();
   v1.use(requireApiKey(apiKey));
   v1.use(createDocumentsRouter(documents));
+  v1.use(createInvoicesRouter({ review: documents.review, queue: documents.queue }));
   app.use('/api/v1', v1);
 
   app.use(notFoundHandler);

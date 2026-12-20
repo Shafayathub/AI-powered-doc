@@ -15,6 +15,7 @@ const app = createApp({
   healthChecks: deps.healthChecks,
   documents: {
     repository: deps.repository,
+    review: deps.review,
     queue: deps.queue,
     storage: deps.storage,
     maxUploadBytes: env.MAX_UPLOAD_MB * 1024 * 1024,

@@ -190,3 +190,29 @@ async def test_an_earlier_invoice_found_by_both_lookups_is_reported_once() -> No
     assert repo.results is not None
     [issue] = repo.results[0].issues
     assert len(issue.details["duplicates"]) == 1
+
+
+async def test_an_approved_invoice_keeps_its_issues_but_needs_no_review() -> None:
+    approved = inv(1, total_amount=None)
+    approved.approved = True
+    repo = FakeValidationRepository([approved])
+    summary, issues = await validate(repo)
+    assert issues[approved.id] == [IssueCode.MISSING_FIELD]  # still shown
+    assert repo.results is not None and repo.results[0].needs_review is False
+    assert summary.status == COMPLETED
+
+
+async def test_an_approved_document_accepts_its_document_level_errors() -> None:
+    repo = FakeValidationRepository([], extraction_warnings=["no_invoice_found"])
+    repo.document_approved = True
+    summary, _ = await validate(repo)
+    assert summary.status == COMPLETED
+
+
+async def test_a_first_run_saves_during_processing_and_a_revalidation_sets_the_status() -> None:
+    repo = FakeValidationRepository([inv(1)])
+    await DocumentValidator(repo, today=TODAY).run(uuid4())
+    await DocumentValidator(repo, today=TODAY).run(uuid4(), revalidation=True)
+    first, second = repo.guards
+    assert (first.statuses, first.final_status) == (("PROCESSING",), None)
+    assert (second.statuses, second.final_status) == (("COMPLETED", "NEEDS_REVIEW"), "COMPLETED")

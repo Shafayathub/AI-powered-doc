@@ -63,6 +63,9 @@ model Document {
   extractionWarnings    String[]          @default([]) @map("extraction_warnings")
   /// Document-level validation issues: [{code, severity, field, message, details}].
   issues                Json              @default("[]")
+  /// Set when a reviewer accepts the document's remaining document-level issues.
+  approvedAt            DateTime?         @map("approved_at")
+  approvalNote          String?           @map("approval_note")
   createdAt             DateTime          @default(now()) @map("created_at")
   updatedAt             DateTime          @default(now()) @updatedAt @map("updated_at")
   pages                 DocumentPage[]
@@ -108,47 +111,51 @@ model ProcessingEvent {
 
 /// One invoice found in a document. A document can hold many (e.g. a batch PDF or a ledger).
 model Invoice {
-  id              String           @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
-  documentId      String           @map("document_id") @db.Uuid
-  document        Document         @relation(fields: [documentId], references: [id], onDelete: Cascade)
+  id              String              @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  documentId      String              @map("document_id") @db.Uuid
+  document        Document            @relation(fields: [documentId], references: [id], onDelete: Cascade)
   /// Order within the document, starting at 1.
   sequence        Int
-  pageStart       Int?             @map("page_start")
-  pageEnd         Int?             @map("page_end")
-  sheetName       String?          @map("sheet_name")
+  pageStart       Int?                @map("page_start")
+  pageEnd         Int?                @map("page_end")
+  sheetName       String?             @map("sheet_name")
   /// 1-based spreadsheet rows the invoice came from.
-  sourceRows      Int[]            @default([]) @map("source_rows")
+  sourceRows      Int[]               @default([]) @map("source_rows")
   method          ExtractionMethod
   /// provider/model that produced the values, when method is LLM.
   model           String?
-  invoiceNumber   String?          @map("invoice_number")
-  invoiceDate     DateTime?        @map("invoice_date") @db.Date
-  dueDate         DateTime?        @map("due_date") @db.Date
-  supplierName    String?          @map("supplier_name")
-  supplierAddress String?          @map("supplier_address")
-  supplierTaxId   String?          @map("supplier_tax_id")
-  customerName    String?          @map("customer_name")
-  customerAddress String?          @map("customer_address")
-  poNumber        String?          @map("po_number")
-  currency        String?          @db.Char(3)
-  subtotal        Decimal?         @db.Decimal(18, 4)
-  taxAmount       Decimal?         @map("tax_amount") @db.Decimal(18, 4)
-  totalAmount     Decimal?         @map("total_amount") @db.Decimal(18, 4)
+  invoiceNumber   String?             @map("invoice_number")
+  invoiceDate     DateTime?           @map("invoice_date") @db.Date
+  dueDate         DateTime?           @map("due_date") @db.Date
+  supplierName    String?             @map("supplier_name")
+  supplierAddress String?             @map("supplier_address")
+  supplierTaxId   String?             @map("supplier_tax_id")
+  customerName    String?             @map("customer_name")
+  customerAddress String?             @map("customer_address")
+  poNumber        String?             @map("po_number")
+  currency        String?             @db.Char(3)
+  subtotal        Decimal?            @db.Decimal(18, 4)
+  taxAmount       Decimal?            @map("tax_amount") @db.Decimal(18, 4)
+  totalAmount     Decimal?            @map("total_amount") @db.Decimal(18, 4)
   /// [{description, quantity, unitPrice, amount}], amounts as strings.
-  lineItems       Json             @default("[]") @map("line_items")
+  lineItems       Json                @default("[]") @map("line_items")
   /// Per field: {status: extracted|missing|rejected|ambiguous, source, rejectedValue?, candidates?}.
-  fieldStatus     Json             @default("{}") @map("field_status")
-  warnings        String[]         @default([])
+  fieldStatus     Json                @default("{}") @map("field_status")
+  warnings        String[]            @default([])
   /// Normalised supplier name (lower case, no punctuation or legal suffix such as Ltd/GmbH).
-  supplierKey     String?          @map("supplier_key")
+  supplierKey     String?             @map("supplier_key")
   /// supplier_key + normalised invoice number; equal keys mean the same invoice.
-  duplicateKey    String?          @map("duplicate_key")
+  duplicateKey    String?             @map("duplicate_key")
   /// Validation issues: [{code, severity, field, message, details}].
-  issues          Json             @default("[]")
+  issues          Json                @default("[]")
   /// True when any issue is an error: a person must check this invoice.
-  needsReview     Boolean          @default(false) @map("needs_review")
-  createdAt       DateTime         @default(now()) @map("created_at")
-  updatedAt       DateTime         @default(now()) @updatedAt @map("updated_at")
+  needsReview     Boolean             @default(false) @map("needs_review")
+  /// Set when a reviewer accepts the invoice despite its issues; cleared by a correction.
+  approvedAt      DateTime?           @map("approved_at")
+  approvalNote    String?             @map("approval_note")
+  corrections     InvoiceCorrection[]
+  createdAt       DateTime            @default(now()) @map("created_at")
+  updatedAt       DateTime            @default(now()) @updatedAt @map("updated_at")
 
   @@unique([documentId, sequence])
   @@index([invoiceNumber])
@@ -171,4 +178,20 @@ model LlmResponse {
   createdAt        DateTime @default(now()) @map("created_at")
 
   @@map("llm_responses")
+}
+
+/// Audit trail of manual corrections: one row per changed field.
+model InvoiceCorrection {
+  id            String   @id @default(uuid()) @db.Uuid
+  invoiceId     String   @map("invoice_id") @db.Uuid
+  invoice       Invoice  @relation(fields: [invoiceId], references: [id], onDelete: Cascade)
+  /// camelCase field name, or "lineItems".
+  field         String
+  previousValue Json?    @map("previous_value")
+  newValue      Json?    @map("new_value")
+  note          String?
+  createdAt     DateTime @default(now()) @map("created_at")
+
+  @@index([invoiceId, createdAt])
+  @@map("invoice_corrections")
 }

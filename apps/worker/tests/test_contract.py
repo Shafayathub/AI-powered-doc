@@ -3,7 +3,7 @@
 import re
 from pathlib import Path
 
-from worker.config import DOCUMENTS_QUEUE, PROCESS_DOCUMENT_JOB
+from worker.config import DOCUMENTS_QUEUE, PROCESS_DOCUMENT_JOB, VALIDATE_DOCUMENT_JOB
 from worker.errors import DocumentErrorCode
 from worker.extraction.types import DocumentKind
 from worker.jobs import DocumentJob
@@ -23,6 +23,7 @@ def test_queue_name_matches_shared_contract() -> None:
 
 def test_job_name_matches_shared_contract() -> None:
     assert re.search(rf"process:\s*'{re.escape(PROCESS_DOCUMENT_JOB)}'", _ts_source())
+    assert re.search(rf"validate:\s*'{re.escape(VALIDATE_DOCUMENT_JOB)}'", _ts_source())
 
 
 def test_payload_fields_match_shared_contract() -> None:

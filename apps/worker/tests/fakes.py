@@ -14,6 +14,7 @@ from worker.validation.validator import (
     EarlierInvoice,
     InvoiceValidation,
     PossibleDuplicateQuery,
+    SaveGuard,
     ValidationInput,
 )
 
@@ -73,11 +74,14 @@ class FakeRepository:
         state = self.documents.get(document_id)
         return state.record if state else None
 
-    async def start_processing(self, document_id: UUID) -> None:
+    async def start_processing(self, document_id: UUID) -> bool:
         state = self.documents[document_id]
+        if state.status not in ("QUEUED", "PROCESSING"):
+            return False
         state.status, state.pages, state.error, state.page_count = "PROCESSING", {}, None, None
         state.invoices, state.extraction_warnings = [], []
         state.validations, state.document_issues = [], []
+        return True
 
     async def set_page_count(self, document_id: UUID, page_count: int) -> None:
         self.documents[document_id].page_count = page_count
@@ -141,10 +145,19 @@ class FakeRepository:
         return []
 
     async def save_validation(
-        self, document_id: UUID, results: list[InvoiceValidation], document_issues: list[Issue]
-    ) -> None:
+        self,
+        document_id: UUID,
+        results: list[InvoiceValidation],
+        document_issues: list[Issue],
+        guard: SaveGuard,
+    ) -> bool:
         state = self.documents[document_id]
+        if state.status not in guard.statuses:
+            return False
         state.validations, state.document_issues = list(results), list(document_issues)
+        if guard.final_status is not None:
+            state.status = guard.final_status
+        return True
 
 
 @dataclass
@@ -176,6 +189,8 @@ class FakeValidationRepository:
     extraction_warnings: list[str] = field(default_factory=list)
     earlier: list[EarlierInvoice] = field(default_factory=list)
     earlier_file: Any = None
+    document_approved: bool = False
+    guards: list[SaveGuard] = field(default_factory=list)
     results: list[InvoiceValidation] | None = None
     document_issues: list[Issue] | None = None
     duplicate_queries: list[list[str]] = field(default_factory=list)
@@ -183,7 +198,11 @@ class FakeValidationRepository:
 
     async def load_validation_input(self, document_id: UUID) -> ValidationInput:
         return ValidationInput(
-            document_id, self.extraction_warnings, self.invoices, self.earlier_file
+            document_id,
+            self.extraction_warnings,
+            self.invoices,
+            self.earlier_file,
+            self.document_approved,
         )
 
     async def find_earlier_duplicates(
@@ -202,6 +221,12 @@ class FakeValidationRepository:
         ]
 
     async def save_validation(
-        self, document_id: UUID, results: list[InvoiceValidation], document_issues: list[Issue]
-    ) -> None:
+        self,
+        document_id: UUID,
+        results: list[InvoiceValidation],
+        document_issues: list[Issue],
+        guard: SaveGuard,
+    ) -> bool:
+        self.guards.append(guard)
         self.results, self.document_issues = list(results), list(document_issues)
+        return True

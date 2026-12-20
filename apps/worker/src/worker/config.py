@@ -9,6 +9,7 @@ from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 # Contract with packages/shared/src/queues.ts (enforced by tests/test_contract.py).
 DOCUMENTS_QUEUE = "documents"
 PROCESS_DOCUMENT_JOB = "process-document"
+VALIDATE_DOCUMENT_JOB = "validate-document"
 
 # src/worker/config.py -> repository root
 REPO_ROOT = Path(__file__).resolve().parents[4]
