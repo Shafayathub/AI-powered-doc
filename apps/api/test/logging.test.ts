@@ -5,6 +5,8 @@ import { createApp } from '../src/app.js';
 import { createLocalStorage } from '../src/documents/storage.js';
 import { createLogger } from '../src/logger.js';
 import { InMemoryDocuments, TEST_API_KEY } from './helpers.js';
+import { createSearchService } from '../src/search/service.js';
+import { FakeQueryEmbedder, FakeSearchRepository } from './search-fakes.js';
 import os from 'node:os';
 import path from 'node:path';
 
@@ -29,6 +31,7 @@ describe('request logging', () => {
         maxUploadBytes: 1024,
         maxFilesPerUpload: 1,
       },
+      search: createSearchService(new FakeSearchRepository(), new FakeQueryEmbedder()),
       logger: createLogger('info', sink),
     });
 

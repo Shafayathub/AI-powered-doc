@@ -332,3 +332,86 @@ async def test_a_job_for_a_finished_document_does_not_wipe_it(
     assert result["status"] == "SKIPPED"
     assert repository.documents[document_id].status == "COMPLETED"
     assert repository.documents[document_id].pages == {}  # nothing was extracted
+
+
+class FakeIndexer:
+    def __init__(self, *, crash: bool = False) -> None:
+        self.crash = crash
+        self.runs: list[tuple[UUID, bool]] = []
+
+    async def run(self, document_id: UUID, *, include_pages: bool = True) -> object:
+        from worker.search.indexer import IndexSummary
+
+        self.runs.append((document_id, include_pages))
+        if self.crash:
+            raise RuntimeError("disk full")
+        return IndexSummary(applied=True, page_chunks=1, invoice_chunks=0, embedded=True)
+
+
+async def test_finished_documents_are_indexed_for_search(
+    storage: Path, ocr_engine: RapidOcrEngine
+) -> None:
+    repository = FakeRepository()
+    document_id, path = _setup(repository, storage, DocumentKind.PDF, "invoice.pdf")
+    digital_pdf(path, pages=1)
+    indexer = FakeIndexer()
+
+    result = await DocumentProcessor(
+        repository,
+        storage,
+        ocr_engine,
+        indexer=indexer,  # type: ignore[arg-type]
+    )(FakeJob(data={"documentId": str(document_id)}))
+
+    assert result["status"] == "COMPLETED"
+    assert indexer.runs == [(document_id, True)]
+    state = repository.documents[document_id]
+    assert [(s, st) for s, st, _ in state.events[-2:]] == [
+        ("search_indexing", "STARTED"),
+        ("search_indexing", "SUCCEEDED"),
+    ]
+
+
+async def test_an_indexing_crash_never_fails_or_retries_the_document(
+    storage: Path, ocr_engine: RapidOcrEngine
+) -> None:
+    repository = FakeRepository()
+    document_id, path = _setup(repository, storage, DocumentKind.PDF, "invoice.pdf")
+    digital_pdf(path, pages=1)
+
+    result = await DocumentProcessor(
+        repository,
+        storage,
+        ocr_engine,
+        indexer=FakeIndexer(crash=True),  # type: ignore[arg-type]
+    )(FakeJob(data={"documentId": str(document_id)}))
+
+    state = repository.documents[document_id]
+    assert result["status"] == state.status == "COMPLETED"
+    assert state.events[-1] == ("search_indexing", "FAILED", "Unexpected error: RuntimeError")
+
+
+async def test_a_correction_reindexes_only_the_invoices(
+    storage: Path, ocr_engine: RapidOcrEngine
+) -> None:
+    from worker.config import VALIDATE_DOCUMENT_JOB
+    from worker.invoices.extractor import InvoiceExtractor
+    from worker.validation.validator import DocumentValidator
+
+    repository = FakeRepository()
+    document_id, path = _setup(repository, storage, DocumentKind.PDF, "invoice.pdf")
+    digital_pdf(path, pages=1)
+    indexer = FakeIndexer()
+    processor = DocumentProcessor(
+        repository,
+        storage,
+        ocr_engine,
+        invoice_extractor=InvoiceExtractor(repository, llm=None),
+        validator=DocumentValidator(repository),
+        indexer=indexer,  # type: ignore[arg-type]
+    )
+    await processor(FakeJob(data={"documentId": str(document_id)}))
+
+    await processor(FakeJob(data={"documentId": str(document_id)}, name=VALIDATE_DOCUMENT_JOB))
+
+    assert indexer.runs == [(document_id, True), (document_id, False)]

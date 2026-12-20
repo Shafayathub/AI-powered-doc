@@ -1,0 +1,4 @@
+invoice_number,invoice_date,due_date,supplier,customer,subtotal,tax,total,currency
+INV-834EA-018,2026-10-01,2026-10-31,Brightside Cleaning Co,Dunder Paper Co,560.00,56.00,616.00,USD
+INV-834EA-019,2026-10-08,2026-11-07,Brightside Cleaning Co,Vandelay Imports,312.75,31.28,344.03,USD
+INV-834EA-020,2026-10-15,2026-11-14,Brightside Cleaning Co,Dunder Paper Co,1045.00,104.50,1149.50,USD

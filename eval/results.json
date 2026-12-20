@@ -1,0 +1,1902 @@
+{
+  "token": "834EA",
+  "dataset_generated_at": "2026-12-21T01:36:25",
+  "run_at": "2026-12-21T01:39:16",
+  "documents": {
+    "total": 19,
+    "uploaded": 19,
+    "rejected_at_upload": {},
+    "expected_processable": 18,
+    "processed_ok": 18,
+    "success_rate_pct": 100.0,
+    "failed_unexpectedly": [],
+    "failure_rate_pct": 0.0,
+    "timed_out": [],
+    "status_counts": {
+      "COMPLETED": 14,
+      "FAILED": 1,
+      "NEEDS_REVIEW": 4
+    }
+  },
+  "expected_failures": {
+    "18_corrupted.pdf": {
+      "status": "FAILED",
+      "error_code": "CORRUPTED_FILE",
+      "expected_error_code": "CORRUPTED_FILE",
+      "pass": true
+    }
+  },
+  "invoices": {
+    "labeled": 23,
+    "matched": 23,
+    "missed": 0,
+    "spurious_extra": 1,
+    "matched_by": {
+      "invoice_number": 23
+    }
+  },
+  "field_accuracy": {
+    "invoice_number": {
+      "correct": 23,
+      "total": 23,
+      "accuracy_pct": 100.0
+    },
+    "invoice_date": {
+      "correct": 23,
+      "total": 23,
+      "accuracy_pct": 100.0
+    },
+    "due_date": {
+      "correct": 20,
+      "total": 20,
+      "accuracy_pct": 100.0
+    },
+    "supplier_name": {
+      "correct": 23,
+      "total": 23,
+      "accuracy_pct": 100.0
+    },
+    "customer_name": {
+      "correct": 22,
+      "total": 22,
+      "accuracy_pct": 100.0
+    },
+    "subtotal": {
+      "correct": 22,
+      "total": 23,
+      "accuracy_pct": 95.7
+    },
+    "tax_amount": {
+      "correct": 21,
+      "total": 22,
+      "accuracy_pct": 95.5
+    },
+    "total_amount": {
+      "correct": 22,
+      "total": 23,
+      "accuracy_pct": 95.7
+    },
+    "currency": {
+      "correct": 22,
+      "total": 23,
+      "accuracy_pct": 95.7
+    },
+    "line_item_count": {
+      "correct": 16,
+      "total": 18,
+      "accuracy_pct": 88.9
+    }
+  },
+  "overall_field_accuracy": {
+    "correct": 214,
+    "total": 220,
+    "accuracy_pct": 97.3
+  },
+  "invented_values": {
+    "count": 0,
+    "null_fields_correctly_empty": 5,
+    "details": []
+  },
+  "validation_checks": {
+    "06_math_error.pdf": {
+      "expected_any_of": ["total_mismatch"],
+      "observed_codes": ["total_mismatch"],
+      "needs_review": true,
+      "document_status": "NEEDS_REVIEW",
+      "pass": true
+    },
+    "07_duplicate_of_01.pdf": {
+      "expected_any_of": ["duplicate_invoice", "duplicate_file", "possible_duplicate"],
+      "observed_codes": ["duplicate_file", "duplicate_invoice"],
+      "needs_review": true,
+      "document_status": "NEEDS_REVIEW",
+      "pair_observed_codes": {
+        "01_clean_simple.pdf": []
+      },
+      "pair_needs_review": false,
+      "pass": true
+    },
+    "19_letter.pdf": {
+      "expected_any_of": ["no_invoice_found"],
+      "observed_codes": ["no_invoice_found", "pages_skipped"],
+      "needs_review": false,
+      "document_status": "NEEDS_REVIEW",
+      "pass": true
+    }
+  },
+  "clean_invoices_flagged_for_review": {
+    "count": 2,
+    "of": 22,
+    "details": [
+      {
+        "file": "03_multipage.pdf",
+        "invoice": "INV-834EA-003",
+        "issues": [
+          ["missing_field", "warning", "currency"],
+          ["missing_field", "error", "totalAmount"]
+        ]
+      },
+      {
+        "file": "03_multipage.pdf",
+        "invoice": "INV-834EA-003",
+        "issues": [
+          ["missing_field", "error", "invoiceDate"],
+          ["missing_field", "error", "supplierName"],
+          ["line_items_mismatch", "error", "lineItems"]
+        ]
+      }
+    ]
+  },
+  "timing_by_format": {
+    "csv": {
+      "wall_seconds": {
+        "n": 1,
+        "median": 58.67,
+        "max": 58.67
+      },
+      "processing_seconds": {
+        "n": 1,
+        "median": 0.11,
+        "max": 0.11
+      }
+    },
+    "jpg": {
+      "wall_seconds": {
+        "n": 1,
+        "median": 46.47,
+        "max": 46.47
+      },
+      "processing_seconds": {
+        "n": 1,
+        "median": 13.3,
+        "max": 13.3
+      }
+    },
+    "pdf": {
+      "wall_seconds": {
+        "n": 11,
+        "median": 28.09,
+        "max": 94.87
+      },
+      "processing_seconds": {
+        "n": 11,
+        "median": 10.58,
+        "max": 26.48
+      }
+    },
+    "pdf-scanned": {
+      "wall_seconds": {
+        "n": 1,
+        "median": 58.66,
+        "max": 58.66
+      },
+      "processing_seconds": {
+        "n": 1,
+        "median": 11.5,
+        "max": 11.5
+      }
+    },
+    "png": {
+      "wall_seconds": {
+        "n": 2,
+        "median": 46.45,
+        "max": 52.57
+      },
+      "processing_seconds": {
+        "n": 2,
+        "median": 12.05,
+        "max": 14.16
+      }
+    },
+    "tiff": {
+      "wall_seconds": {
+        "n": 1,
+        "median": 76.81,
+        "max": 76.81
+      },
+      "processing_seconds": {
+        "n": 1,
+        "median": 24.57,
+        "max": 24.57
+      }
+    },
+    "xls": {
+      "wall_seconds": {
+        "n": 1,
+        "median": 58.67,
+        "max": 58.67
+      },
+      "processing_seconds": {
+        "n": 1,
+        "median": 0.1,
+        "max": 0.1
+      }
+    },
+    "xlsx": {
+      "wall_seconds": {
+        "n": 1,
+        "median": 58.66,
+        "max": 58.66
+      },
+      "processing_seconds": {
+        "n": 1,
+        "median": 0.12,
+        "max": 0.12
+      }
+    },
+    "ALL": {
+      "wall_seconds": {
+        "n": 19,
+        "median": 52.57,
+        "max": 94.87
+      },
+      "processing_seconds": {
+        "n": 19,
+        "median": 10.58,
+        "max": 26.48
+      }
+    }
+  },
+  "search_checks": [
+    {
+      "name": "keyword: exact invoice number",
+      "params": {
+        "q": "INV-834EA-002",
+        "mode": "keyword"
+      },
+      "http": 200,
+      "total": 1,
+      "expected_document": "02_clean_table_gbp.pdf",
+      "rank": 1,
+      "pass": true
+    },
+    {
+      "name": "semantic: English query -> German invoice",
+      "params": {
+        "q": "ergonomic office chairs and height adjustable desks",
+        "mode": "semantic"
+      },
+      "http": 200,
+      "total": 29,
+      "expected_document": "05_german.pdf",
+      "rank": 1,
+      "pass": true,
+      "warnings": [],
+      "error": null
+    },
+    {
+      "name": "filter: supplier + currency + date range (no q)",
+      "params": {
+        "supplier": "Blue Harbor",
+        "currency": "GBP",
+        "dateFrom": "2026-10-01",
+        "dateTo": "2026-10-31"
+      },
+      "http": 200,
+      "total": 1,
+      "expected_document": "02_clean_table_gbp.pdf",
+      "found": true,
+      "all_results_match_filter": true,
+      "pass": true
+    }
+  ],
+  "per_document": {
+    "01_clean_simple.pdf": {
+      "format": "pdf",
+      "expected_status": "processable",
+      "document_id": "10438ee8-c7b2-4ffe-8688-3496d45468cd",
+      "status": "COMPLETED",
+      "error_code": null,
+      "timed_out": false,
+      "wall_seconds": 3.45,
+      "processing_seconds": 1.63,
+      "document_issue_codes": [],
+      "events": [
+        {
+          "stage": "text_extraction",
+          "status": "STARTED",
+          "durationMs": null,
+          "message": null
+        },
+        {
+          "stage": "text_extraction",
+          "status": "SUCCEEDED",
+          "durationMs": 57,
+          "message": "1 page(s) extracted (1 text_layer)"
+        },
+        {
+          "stage": "invoice_extraction",
+          "status": "STARTED",
+          "durationMs": null,
+          "message": null
+        },
+        {
+          "stage": "invoice_extraction",
+          "status": "SUCCEEDED",
+          "durationMs": 1515,
+          "message": "1 invoice(s) (1 llm); 1 model call(s), 0 cached"
+        },
+        {
+          "stage": "validation",
+          "status": "STARTED",
+          "durationMs": null,
+          "message": null
+        },
+        {
+          "stage": "validation",
+          "status": "SUCCEEDED",
+          "durationMs": 25,
+          "message": "passed: 1 invoice(s) checked, 0 need review (0 error(s), 0 warning(s))"
+        },
+        {
+          "stage": "search_indexing",
+          "status": "STARTED",
+          "durationMs": null,
+          "message": null
+        },
+        {
+          "stage": "search_indexing",
+          "status": "SUCCEEDED",
+          "durationMs": 48,
+          "message": "Indexed 1 text passage(s) and 1 invoice summary(ies) for keyword and semantic search"
+        }
+      ],
+      "extracted_invoice_count": 1,
+      "expected_invoice_count": 1,
+      "extracted": [
+        {
+          "invoiceNumber": "INV-834EA-001",
+          "invoiceDate": "2026-11-03",
+          "dueDate": "2026-12-03",
+          "supplierName": "Northwind Office Supplies Ltd",
+          "customerName": "Globex Corporation",
+          "subtotal": "694.6",
+          "taxAmount": "69.46",
+          "totalAmount": "764.06",
+          "currency": "USD",
+          "needsReview": false,
+          "lineItemCount": 3,
+          "issues": []
+        }
+      ],
+      "field_errors": []
+    },
+    "02_clean_table_gbp.pdf": {
+      "format": "pdf",
+      "expected_status": "processable",
+      "document_id": "00127792-4af7-479a-9892-e5e9fcdec26e",
+      "status": "COMPLETED",
+      "error_code": null,
+      "timed_out": false,
+      "wall_seconds": 9.62,
+      "processing_seconds": 7.37,
+      "document_issue_codes": [],
+      "events": [
+        {
+          "stage": "text_extraction",
+          "status": "STARTED",
+          "durationMs": null,
+          "message": null
+        },
+        {
+          "stage": "text_extraction",
+          "status": "SUCCEEDED",
+          "durationMs": 86,
+          "message": "1 page(s) extracted (1 text_layer)"
+        },
+        {
+          "stage": "invoice_extraction",
+          "status": "STARTED",
+          "durationMs": null,
+          "message": null
+        },
+        {
+          "stage": "invoice_extraction",
+          "status": "SUCCEEDED",
+          "durationMs": 7200,
+          "message": "1 invoice(s) (1 llm); 1 model call(s), 0 cached"
+        },
+        {
+          "stage": "validation",
+          "status": "STARTED",
+          "durationMs": null,
+          "message": null
+        },
+        {
+          "stage": "validation",
+          "status": "SUCCEEDED",
+          "durationMs": 26,
+          "message": "passed: 1 invoice(s) checked, 0 need review (0 error(s), 0 warning(s))"
+        },
+        {
+          "stage": "search_indexing",
+          "status": "STARTED",
+          "durationMs": null,
+          "message": null
+        },
+        {
+          "stage": "search_indexing",
+          "status": "SUCCEEDED",
+          "durationMs": 43,
+          "message": "Indexed 1 text passage(s) and 1 invoice summary(ies) for keyword and semantic search"
+        }
+      ],
+      "extracted_invoice_count": 1,
+      "expected_invoice_count": 1,
+      "extracted": [
+        {
+          "invoiceNumber": "INV-834EA-002",
+          "invoiceDate": "2026-10-15",
+          "dueDate": "2026-11-14",
+          "supplierName": "Blue Harbor Consulting LLP",
+          "customerName": "Initech Systems Ltd",
+          "subtotal": "3860.4",
+          "taxAmount": "772.08",
+          "totalAmount": "4632.48",
+          "currency": "GBP",
+          "needsReview": false,
+          "lineItemCount": 4,
+          "issues": []
+        }
+      ],
+      "field_errors": []
+    },
+    "03_multipage.pdf": {
+      "format": "pdf",
+      "expected_status": "processable",
+      "document_id": "35dcf8be-9ac6-4f1c-a656-686ed4f45472",
+      "status": "NEEDS_REVIEW",
+      "error_code": null,
+      "timed_out": false,
+      "wall_seconds": 15.78,
+      "processing_seconds": 12.94,
+      "document_issue_codes": [],
+      "events": [
+        {
+          "stage": "text_extraction",
+          "status": "STARTED",
+          "durationMs": null,
+          "message": null
+        },
+        {
+          "stage": "text_extraction",
+          "status": "SUCCEEDED",
+          "durationMs": 38,
+          "message": "2 page(s) extracted (2 text_layer)"
+        },
+        {
+          "stage": "invoice_extraction",
+          "status": "STARTED",
+          "durationMs": null,
+          "message": null
+        },
+        {
+          "stage": "invoice_extraction",
+          "status": "SUCCEEDED",
+          "durationMs": 12793,
+          "message": "2 invoice(s) (2 llm); 1 model call(s), 0 cached"
+        },
+        {
+          "stage": "validation",
+          "status": "STARTED",
+          "durationMs": null,
+          "message": null
+        },
+        {
+          "stage": "validation",
+          "status": "SUCCEEDED",
+          "durationMs": 23,
+          "message": "needs review: 2 invoice(s) checked, 2 need review (4 error(s), 1 warning(s))"
+        },
+        {
+          "stage": "search_indexing",
+          "status": "STARTED",
+          "durationMs": null,
+          "message": null
+        },
+        {
+          "stage": "search_indexing",
+          "status": "SUCCEEDED",
+          "durationMs": 79,
+          "message": "Indexed 3 text passage(s) and 2 invoice summary(ies) for keyword and semantic search"
+        }
+      ],
+      "extracted_invoice_count": 2,
+      "expected_invoice_count": 1,
+      "extracted": [
+        {
+          "invoiceNumber": "INV-834EA-003",
+          "invoiceDate": "2026-09-30",
+          "dueDate": "2026-10-30",
+          "supplierName": "Vertex Hardware Distribution Inc",
+          "customerName": "Umbrella Logistics Inc",
+          "subtotal": null,
+          "taxAmount": null,
+          "totalAmount": null,
+          "currency": null,
+          "needsReview": true,
+          "lineItemCount": 8,
+          "issues": [
+            ["missing_field", "warning", "currency"],
+            ["missing_field", "error", "totalAmount"]
+          ]
+        },
+        {
+          "invoiceNumber": "INV-834EA-003",
+          "invoiceDate": null,
+          "dueDate": null,
+          "supplierName": null,
+          "customerName": null,
+          "subtotal": "2700",
+          "taxAmount": "216",
+          "totalAmount": "2916",
+          "currency": "USD",
+          "needsReview": true,
+          "lineItemCount": 6,
+          "issues": [
+            ["missing_field", "error", "invoiceDate"],
+            ["missing_field", "error", "supplierName"],
+            ["line_items_mismatch", "error", "lineItems"]
+          ]
+        }
+      ],
+      "field_errors": [
+        {
+          "invoice": "INV-834EA-003",
+          "field": "subtotal",
+          "expected": "2700.00",
+          "got": null
+        },
+        {
+          "invoice": "INV-834EA-003",
+          "field": "tax_amount",
+          "expected": "216.00",
+          "got": null
+        },
+        {
+          "invoice": "INV-834EA-003",
+          "field": "total_amount",
+          "expected": "2916.00",
+          "got": null
+        },
+        {
+          "invoice": "INV-834EA-003",
+          "field": "currency",
+          "expected": "USD",
+          "got": null
+        },
+        {
+          "invoice": "INV-834EA-003",
+          "field": "line_item_count",
+          "expected": 14,
+          "got": 8
+        }
+      ]
+    },
+    "04_two_invoices.pdf": {
+      "format": "pdf",
+      "expected_status": "processable",
+      "document_id": "ff0c2344-458c-4b60-893e-5108bb104dd8",
+      "status": "COMPLETED",
+      "error_code": null,
+      "timed_out": false,
+      "wall_seconds": 21.93,
+      "processing_seconds": 13.14,
+      "document_issue_codes": [],
+      "events": [
+        {
+          "stage": "text_extraction",
+          "status": "STARTED",
+          "durationMs": null,
+          "message": null
+        },
+        {
+          "stage": "text_extraction",
+          "status": "SUCCEEDED",
+          "durationMs": 40,
+          "message": "2 page(s) extracted (2 text_layer)"
+        },
+        {
+          "stage": "invoice_extraction",
+          "status": "STARTED",
+          "durationMs": null,
+          "message": null
+        },
+        {
+          "stage": "invoice_extraction",
+          "status": "SUCCEEDED",
+          "durationMs": 12958,
+          "message": "2 invoice(s) (2 llm); 1 model call(s), 0 cached"
+        },
+        {
+          "stage": "validation",
+          "status": "STARTED",
+          "durationMs": null,
+          "message": null
+        },
+        {
+          "stage": "validation",
+          "status": "SUCCEEDED",
+          "durationMs": 27,
+          "message": "passed: 2 invoice(s) checked, 0 need review (0 error(s), 0 warning(s))"
+        },
+        {
+          "stage": "search_indexing",
+          "status": "STARTED",
+          "durationMs": null,
+          "message": null
+        },
+        {
+          "stage": "search_indexing",
+          "status": "SUCCEEDED",
+          "durationMs": 61,
+          "message": "Indexed 2 text passage(s) and 2 invoice summary(ies) for keyword and semantic search"
+        }
+      ],
+      "extracted_invoice_count": 2,
+      "expected_invoice_count": 2,
+      "extracted": [
+        {
+          "invoiceNumber": "INV-834EA-004",
+          "invoiceDate": "2026-11-20",
+          "dueDate": "2026-12-20",
+          "supplierName": "Greenleaf Catering Co",
+          "customerName": "Stark Events Ltd",
+          "subtotal": "870",
+          "taxAmount": "60.9",
+          "totalAmount": "930.9",
+          "currency": "USD",
+          "needsReview": false,
+          "lineItemCount": 2,
+          "issues": []
+        },
+        {
+          "invoiceNumber": "INV-834EA-005",
+          "invoiceDate": "2026-11-27",
+          "dueDate": "2026-12-27",
+          "supplierName": "Greenleaf Catering Co",
+          "customerName": "Stark Events Ltd",
+          "subtotal": "1440",
+          "taxAmount": "100.8",
+          "totalAmount": "1540.8",
+          "currency": "USD",
+          "needsReview": false,
+          "lineItemCount": 3,
+          "issues": []
+        }
+      ],
+      "field_errors": []
+    },
+    "05_german.pdf": {
+      "format": "pdf",
+      "expected_status": "processable",
+      "document_id": "0d9ac2b0-68f1-404f-9239-356c8bd57bba",
+      "status": "COMPLETED",
+      "error_code": null,
+      "timed_out": false,
+      "wall_seconds": 28.08,
+      "processing_seconds": 10.89,
+      "document_issue_codes": [],
+      "events": [
+        {
+          "stage": "text_extraction",
+          "status": "STARTED",
+          "durationMs": null,
+          "message": null
+        },
+        {
+          "stage": "text_extraction",
+          "status": "SUCCEEDED",
+          "durationMs": 34,
+          "message": "1 page(s) extracted (1 text_layer)"
+        },
+        {
+          "stage": "invoice_extraction",
+          "status": "STARTED",
+          "durationMs": null,
+          "message": null
+        },
+        {
+          "stage": "invoice_extraction",
+          "status": "SUCCEEDED",
+          "durationMs": 10876,
+          "message": "1 invoice(s) (1 llm); 1 model call(s), 0 cached"
+        },
+        {
+          "stage": "validation",
+          "status": "STARTED",
+          "durationMs": null,
+          "message": null
+        },
+        {
+          "stage": "validation",
+          "status": "SUCCEEDED",
+          "durationMs": 20,
+          "message": "passed: 1 invoice(s) checked, 0 need review (0 error(s), 0 warning(s))"
+        },
+        {
+          "stage": "search_indexing",
+          "status": "STARTED",
+          "durationMs": null,
+          "message": null
+        },
+        {
+          "stage": "search_indexing",
+          "status": "SUCCEEDED",
+          "durationMs": 41,
+          "message": "Indexed 1 text passage(s) and 1 invoice summary(ies) for keyword and semantic search"
+        }
+      ],
+      "extracted_invoice_count": 1,
+      "expected_invoice_count": 1,
+      "extracted": [
+        {
+          "invoiceNumber": "RE-834EA-006",
+          "invoiceDate": "2026-11-12",
+          "dueDate": "2026-12-12",
+          "supplierName": "Mueller Bueromoebel GmbH",
+          "customerName": "Schmidt & Partner AG",
+          "subtotal": "8549.6",
+          "taxAmount": "1624.42",
+          "totalAmount": "10174.02",
+          "currency": "EUR",
+          "needsReview": false,
+          "lineItemCount": 3,
+          "issues": []
+        }
+      ],
+      "field_errors": []
+    },
+    "06_math_error.pdf": {
+      "format": "pdf",
+      "expected_status": "processable",
+      "document_id": "8963590f-dff4-4ee2-8842-b39765bd10ff",
+      "status": "NEEDS_REVIEW",
+      "error_code": null,
+      "timed_out": false,
+      "wall_seconds": 34.21,
+      "processing_seconds": 11.09,
+      "document_issue_codes": [],
+      "events": [
+        {
+          "stage": "text_extraction",
+          "status": "STARTED",
+          "durationMs": null,
+          "message": null
+        },
+        {
+          "stage": "text_extraction",
+          "status": "SUCCEEDED",
+          "durationMs": 35,
+          "message": "1 page(s) extracted (1 text_layer)"
+        },
+        {
+          "stage": "invoice_extraction",
+          "status": "STARTED",
+          "durationMs": null,
+          "message": null
+        },
+        {
+          "stage": "invoice_extraction",
+          "status": "SUCCEEDED",
+          "durationMs": 11134,
+          "message": "1 invoice(s) (1 llm); 1 model call(s), 0 cached"
+        },
+        {
+          "stage": "validation",
+          "status": "STARTED",
+          "durationMs": null,
+          "message": null
+        },
+        {
+          "stage": "validation",
+          "status": "SUCCEEDED",
+          "durationMs": 24,
+          "message": "needs review: 1 invoice(s) checked, 1 need review (1 error(s), 0 warning(s))"
+        },
+        {
+          "stage": "search_indexing",
+          "status": "STARTED",
+          "durationMs": null,
+          "message": null
+        },
+        {
+          "stage": "search_indexing",
+          "status": "SUCCEEDED",
+          "durationMs": 48,
+          "message": "Indexed 1 text passage(s) and 1 invoice summary(ies) for keyword and semantic search"
+        }
+      ],
+      "extracted_invoice_count": 1,
+      "expected_invoice_count": 1,
+      "extracted": [
+        {
+          "invoiceNumber": "INV-834EA-007",
+          "invoiceDate": "2026-12-01",
+          "dueDate": "2026-12-31",
+          "supplierName": "Pinnacle Print Services",
+          "customerName": "Wayne Enterprises",
+          "subtotal": "640",
+          "taxAmount": "64",
+          "totalAmount": "737",
+          "currency": "USD",
+          "needsReview": true,
+          "lineItemCount": 3,
+          "issues": [["total_mismatch", "error", "totalAmount"]]
+        }
+      ],
+      "field_errors": []
+    },
+    "07_duplicate_of_01.pdf": {
+      "format": "pdf",
+      "expected_status": "processable",
+      "document_id": "551c9c57-fe9d-4bb7-93d4-e7f267613495",
+      "status": "NEEDS_REVIEW",
+      "error_code": null,
+      "timed_out": false,
+      "wall_seconds": 28.09,
+      "processing_seconds": 0.08,
+      "document_issue_codes": ["duplicate_file"],
+      "events": [
+        {
+          "stage": "text_extraction",
+          "status": "STARTED",
+          "durationMs": null,
+          "message": null
+        },
+        {
+          "stage": "text_extraction",
+          "status": "SUCCEEDED",
+          "durationMs": 24,
+          "message": "1 page(s) extracted (1 text_layer)"
+        },
+        {
+          "stage": "invoice_extraction",
+          "status": "STARTED",
+          "durationMs": null,
+          "message": null
+        },
+        {
+          "stage": "invoice_extraction",
+          "status": "SUCCEEDED",
+          "durationMs": 23,
+          "message": "1 invoice(s) (1 llm); 0 model call(s), 1 cached"
+        },
+        {
+          "stage": "validation",
+          "status": "STARTED",
+          "durationMs": null,
+          "message": null
+        },
+        {
+          "stage": "validation",
+          "status": "SUCCEEDED",
+          "durationMs": 20,
+          "message": "needs review: 1 invoice(s) checked, 1 need review (1 error(s), 1 warning(s))"
+        },
+        {
+          "stage": "search_indexing",
+          "status": "STARTED",
+          "durationMs": null,
+          "message": null
+        },
+        {
+          "stage": "search_indexing",
+          "status": "SUCCEEDED",
+          "durationMs": 42,
+          "message": "Indexed 1 text passage(s) and 1 invoice summary(ies) for keyword and semantic search"
+        }
+      ],
+      "extracted_invoice_count": 1,
+      "expected_invoice_count": 1,
+      "extracted": [
+        {
+          "invoiceNumber": "INV-834EA-001",
+          "invoiceDate": "2026-11-03",
+          "dueDate": "2026-12-03",
+          "supplierName": "Northwind Office Supplies Ltd",
+          "customerName": "Globex Corporation",
+          "subtotal": "694.6",
+          "taxAmount": "69.46",
+          "totalAmount": "764.06",
+          "currency": "USD",
+          "needsReview": true,
+          "lineItemCount": 3,
+          "issues": [["duplicate_invoice", "error", "invoiceNumber"]]
+        }
+      ],
+      "field_errors": []
+    },
+    "08_scan_noisy.png": {
+      "format": "png",
+      "expected_status": "processable",
+      "document_id": "674e711b-6923-4168-b937-11326a63406c",
+      "status": "COMPLETED",
+      "error_code": null,
+      "timed_out": false,
+      "wall_seconds": 40.32,
+      "processing_seconds": 14.16,
+      "document_issue_codes": [],
+      "events": [
+        {
+          "stage": "text_extraction",
+          "status": "STARTED",
+          "durationMs": null,
+          "message": null
+        },
+        {
+          "stage": "text_extraction",
+          "status": "SUCCEEDED",
+          "durationMs": 983,
+          "message": "1 page(s) extracted (1 ocr)"
+        },
+        {
+          "stage": "invoice_extraction",
+          "status": "STARTED",
+          "durationMs": null,
+          "message": null
+        },
+        {
+          "stage": "invoice_extraction",
+          "status": "SUCCEEDED",
+          "durationMs": 13109,
+          "message": "1 invoice(s) (1 llm); 1 model call(s), 0 cached"
+        },
+        {
+          "stage": "validation",
+          "status": "STARTED",
+          "durationMs": null,
+          "message": null
+        },
+        {
+          "stage": "validation",
+          "status": "SUCCEEDED",
+          "durationMs": 24,
+          "message": "passed: 1 invoice(s) checked, 0 need review (0 error(s), 0 warning(s))"
+        },
+        {
+          "stage": "search_indexing",
+          "status": "STARTED",
+          "durationMs": null,
+          "message": null
+        },
+        {
+          "stage": "search_indexing",
+          "status": "SUCCEEDED",
+          "durationMs": 42,
+          "message": "Indexed 1 text passage(s) and 1 invoice summary(ies) for keyword and semantic search"
+        }
+      ],
+      "extracted_invoice_count": 1,
+      "expected_invoice_count": 1,
+      "extracted": [
+        {
+          "invoiceNumber": "INV-834EA-008",
+          "invoiceDate": "2026-10-02",
+          "dueDate": "2026-11-01",
+          "supplierName": "Riverside Plumbing Services",
+          "customerName": "Hooli Facilities",
+          "subtotal": "645",
+          "taxAmount": "32.25",
+          "totalAmount": "677.25",
+          "currency": "USD",
+          "needsReview": false,
+          "lineItemCount": 2,
+          "issues": []
+        }
+      ],
+      "field_errors": []
+    },
+    "09_photo.jpg": {
+      "format": "jpg",
+      "expected_status": "processable",
+      "document_id": "8d221c55-1087-44fd-aa37-c7d4a5c17e01",
+      "status": "COMPLETED",
+      "error_code": null,
+      "timed_out": false,
+      "wall_seconds": 46.47,
+      "processing_seconds": 13.3,
+      "document_issue_codes": [],
+      "events": [
+        {
+          "stage": "text_extraction",
+          "status": "STARTED",
+          "durationMs": null,
+          "message": null
+        },
+        {
+          "stage": "text_extraction",
+          "status": "SUCCEEDED",
+          "durationMs": 485,
+          "message": "1 page(s) extracted (1 ocr)"
+        },
+        {
+          "stage": "invoice_extraction",
+          "status": "STARTED",
+          "durationMs": null,
+          "message": null
+        },
+        {
+          "stage": "invoice_extraction",
+          "status": "SUCCEEDED",
+          "durationMs": 12694,
+          "message": "1 invoice(s) (1 llm); 1 model call(s), 0 cached"
+        },
+        {
+          "stage": "validation",
+          "status": "STARTED",
+          "durationMs": null,
+          "message": null
+        },
+        {
+          "stage": "validation",
+          "status": "SUCCEEDED",
+          "durationMs": 25,
+          "message": "passed: 1 invoice(s) checked, 0 need review (0 error(s), 0 warning(s))"
+        },
+        {
+          "stage": "search_indexing",
+          "status": "STARTED",
+          "durationMs": null,
+          "message": null
+        },
+        {
+          "stage": "search_indexing",
+          "status": "SUCCEEDED",
+          "durationMs": 47,
+          "message": "Indexed 1 text passage(s) and 1 invoice summary(ies) for keyword and semantic search"
+        }
+      ],
+      "extracted_invoice_count": 1,
+      "expected_invoice_count": 1,
+      "extracted": [
+        {
+          "invoiceNumber": "INV-834EA-009",
+          "invoiceDate": "2026-11-08",
+          "dueDate": "2026-12-08",
+          "supplierName": "Summit Electrical Contractors",
+          "customerName": "Cyberdyne Labs",
+          "subtotal": "1250",
+          "taxAmount": "125",
+          "totalAmount": "1375",
+          "currency": "USD",
+          "needsReview": false,
+          "lineItemCount": 3,
+          "issues": []
+        }
+      ],
+      "field_errors": []
+    },
+    "10_clean_image.png": {
+      "format": "png",
+      "expected_status": "processable",
+      "document_id": "9f6071cb-e117-4415-8736-ef1ea957092c",
+      "status": "COMPLETED",
+      "error_code": null,
+      "timed_out": false,
+      "wall_seconds": 52.57,
+      "processing_seconds": 9.95,
+      "document_issue_codes": [],
+      "events": [
+        {
+          "stage": "text_extraction",
+          "status": "STARTED",
+          "durationMs": null,
+          "message": null
+        },
+        {
+          "stage": "text_extraction",
+          "status": "SUCCEEDED",
+          "durationMs": 675,
+          "message": "1 page(s) extracted (1 ocr)"
+        },
+        {
+          "stage": "invoice_extraction",
+          "status": "STARTED",
+          "durationMs": null,
+          "message": null
+        },
+        {
+          "stage": "invoice_extraction",
+          "status": "SUCCEEDED",
+          "durationMs": 9151,
+          "message": "1 invoice(s) (1 llm); 1 model call(s), 0 cached"
+        },
+        {
+          "stage": "validation",
+          "status": "STARTED",
+          "durationMs": null,
+          "message": null
+        },
+        {
+          "stage": "validation",
+          "status": "SUCCEEDED",
+          "durationMs": 27,
+          "message": "passed: 1 invoice(s) checked, 0 need review (0 error(s), 0 warning(s))"
+        },
+        {
+          "stage": "search_indexing",
+          "status": "STARTED",
+          "durationMs": null,
+          "message": null
+        },
+        {
+          "stage": "search_indexing",
+          "status": "SUCCEEDED",
+          "durationMs": 53,
+          "message": "Indexed 1 text passage(s) and 1 invoice summary(ies) for keyword and semantic search"
+        }
+      ],
+      "extracted_invoice_count": 1,
+      "expected_invoice_count": 1,
+      "extracted": [
+        {
+          "invoiceNumber": "INV-834EA-010",
+          "invoiceDate": "2026-12-05",
+          "dueDate": "2027-01-04",
+          "supplierName": "Clearwater IT Services",
+          "customerName": "Soylent Foods Inc",
+          "subtotal": "1295",
+          "taxAmount": "129.5",
+          "totalAmount": "1424.5",
+          "currency": "USD",
+          "needsReview": false,
+          "lineItemCount": 2,
+          "issues": []
+        }
+      ],
+      "field_errors": []
+    },
+    "11_scanned.pdf": {
+      "format": "pdf-scanned",
+      "expected_status": "processable",
+      "document_id": "8d6febe1-7ed6-4fe3-8c2d-0b6ff0fe8053",
+      "status": "COMPLETED",
+      "error_code": null,
+      "timed_out": false,
+      "wall_seconds": 58.66,
+      "processing_seconds": 11.5,
+      "document_issue_codes": [],
+      "events": [
+        {
+          "stage": "text_extraction",
+          "status": "STARTED",
+          "durationMs": null,
+          "message": null
+        },
+        {
+          "stage": "text_extraction",
+          "status": "SUCCEEDED",
+          "durationMs": 1058,
+          "message": "1 page(s) extracted (1 ocr)"
+        },
+        {
+          "stage": "invoice_extraction",
+          "status": "STARTED",
+          "durationMs": null,
+          "message": null
+        },
+        {
+          "stage": "invoice_extraction",
+          "status": "SUCCEEDED",
+          "durationMs": 10467,
+          "message": "1 invoice(s) (1 llm); 1 model call(s), 0 cached"
+        },
+        {
+          "stage": "validation",
+          "status": "STARTED",
+          "durationMs": null,
+          "message": null
+        },
+        {
+          "stage": "validation",
+          "status": "SUCCEEDED",
+          "durationMs": 24,
+          "message": "passed: 1 invoice(s) checked, 0 need review (0 error(s), 0 warning(s))"
+        },
+        {
+          "stage": "search_indexing",
+          "status": "STARTED",
+          "durationMs": null,
+          "message": null
+        },
+        {
+          "stage": "search_indexing",
+          "status": "SUCCEEDED",
+          "durationMs": 42,
+          "message": "Indexed 1 text passage(s) and 1 invoice summary(ies) for keyword and semantic search"
+        }
+      ],
+      "extracted_invoice_count": 1,
+      "expected_invoice_count": 1,
+      "extracted": [
+        {
+          "invoiceNumber": "INV-834EA-011",
+          "invoiceDate": "2026-10-21",
+          "dueDate": "2026-11-20",
+          "supplierName": "Oakridge Landscaping",
+          "customerName": "Massive Dynamic Corp",
+          "subtotal": "820",
+          "taxAmount": "82",
+          "totalAmount": "902",
+          "currency": "USD",
+          "needsReview": false,
+          "lineItemCount": 2,
+          "issues": []
+        }
+      ],
+      "field_errors": []
+    },
+    "12_multipage.tiff": {
+      "format": "tiff",
+      "expected_status": "processable",
+      "document_id": "d4839e92-574d-4204-9422-a275917e0d69",
+      "status": "COMPLETED",
+      "error_code": null,
+      "timed_out": false,
+      "wall_seconds": 76.81,
+      "processing_seconds": 24.57,
+      "document_issue_codes": [],
+      "events": [
+        {
+          "stage": "text_extraction",
+          "status": "STARTED",
+          "durationMs": null,
+          "message": null
+        },
+        {
+          "stage": "text_extraction",
+          "status": "SUCCEEDED",
+          "durationMs": 1257,
+          "message": "2 page(s) extracted (2 ocr)"
+        },
+        {
+          "stage": "invoice_extraction",
+          "status": "STARTED",
+          "durationMs": null,
+          "message": null
+        },
+        {
+          "stage": "invoice_extraction",
+          "status": "SUCCEEDED",
+          "durationMs": 23305,
+          "message": "1 invoice(s) (1 llm); 1 model call(s), 0 cached"
+        },
+        {
+          "stage": "validation",
+          "status": "STARTED",
+          "durationMs": null,
+          "message": null
+        },
+        {
+          "stage": "validation",
+          "status": "SUCCEEDED",
+          "durationMs": 28,
+          "message": "passed: 1 invoice(s) checked, 0 need review (0 error(s), 1 warning(s))"
+        },
+        {
+          "stage": "search_indexing",
+          "status": "STARTED",
+          "durationMs": null,
+          "message": null
+        },
+        {
+          "stage": "search_indexing",
+          "status": "SUCCEEDED",
+          "durationMs": 62,
+          "message": "Indexed 2 text passage(s) and 1 invoice summary(ies) for keyword and semantic search"
+        }
+      ],
+      "extracted_invoice_count": 1,
+      "expected_invoice_count": 1,
+      "extracted": [
+        {
+          "invoiceNumber": "INV-834EA-012",
+          "invoiceDate": "2026-11-16",
+          "dueDate": "2026-12-16",
+          "supplierName": "Harborview Freight Ltd",
+          "customerName": "Tyrell Manufacturing",
+          "subtotal": "3205",
+          "taxAmount": "0",
+          "totalAmount": "3205",
+          "currency": "USD",
+          "needsReview": false,
+          "lineItemCount": 0,
+          "issues": [["unverified_value", "warning", "lineItems"]]
+        }
+      ],
+      "field_errors": [
+        {
+          "invoice": "INV-834EA-012",
+          "field": "line_item_count",
+          "expected": 3,
+          "got": 0
+        }
+      ]
+    },
+    "13_workbook.xlsx": {
+      "format": "xlsx",
+      "expected_status": "processable",
+      "document_id": "4e6b26ef-bafb-43a3-bfbb-942189a6be0b",
+      "status": "COMPLETED",
+      "error_code": null,
+      "timed_out": false,
+      "wall_seconds": 58.66,
+      "processing_seconds": 0.12,
+      "document_issue_codes": [],
+      "events": [
+        {
+          "stage": "text_extraction",
+          "status": "STARTED",
+          "durationMs": null,
+          "message": null
+        },
+        {
+          "stage": "text_extraction",
+          "status": "SUCCEEDED",
+          "durationMs": 47,
+          "message": "2 page(s) extracted (2 spreadsheet)"
+        },
+        {
+          "stage": "invoice_extraction",
+          "status": "STARTED",
+          "durationMs": null,
+          "message": null
+        },
+        {
+          "stage": "invoice_extraction",
+          "status": "SUCCEEDED",
+          "durationMs": 32,
+          "message": "3 invoice(s) (3 table); 0 model call(s), 0 cached"
+        },
+        {
+          "stage": "validation",
+          "status": "STARTED",
+          "durationMs": null,
+          "message": null
+        },
+        {
+          "stage": "validation",
+          "status": "SUCCEEDED",
+          "durationMs": 28,
+          "message": "passed: 3 invoice(s) checked, 0 need review (0 error(s), 0 warning(s))"
+        },
+        {
+          "stage": "search_indexing",
+          "status": "STARTED",
+          "durationMs": null,
+          "message": null
+        },
+        {
+          "stage": "search_indexing",
+          "status": "SUCCEEDED",
+          "durationMs": 93,
+          "message": "Indexed 3 text passage(s) and 3 invoice summary(ies) for keyword and semantic search"
+        }
+      ],
+      "extracted_invoice_count": 3,
+      "expected_invoice_count": 3,
+      "extracted": [
+        {
+          "invoiceNumber": "INV-834EA-013",
+          "invoiceDate": "2026-09-05",
+          "dueDate": "2026-10-05",
+          "supplierName": "Polar Cold Storage Ltd",
+          "customerName": "Acme Retail Group",
+          "subtotal": "531",
+          "taxAmount": "53.1",
+          "totalAmount": "584.1",
+          "currency": "USD",
+          "needsReview": false,
+          "lineItemCount": 2,
+          "issues": []
+        },
+        {
+          "invoiceNumber": "INV-834EA-014",
+          "invoiceDate": "2026-09-12",
+          "dueDate": "2026-10-12",
+          "supplierName": "Polar Cold Storage Ltd",
+          "customerName": "Initrode Foods",
+          "subtotal": "1140",
+          "taxAmount": "114",
+          "totalAmount": "1254",
+          "currency": "USD",
+          "needsReview": false,
+          "lineItemCount": 1,
+          "issues": []
+        },
+        {
+          "invoiceNumber": "INV-834EA-015",
+          "invoiceDate": "2026-09-19",
+          "dueDate": "2026-10-19",
+          "supplierName": "Polar Cold Storage Ltd",
+          "customerName": "Acme Retail Group",
+          "subtotal": "670",
+          "taxAmount": "67",
+          "totalAmount": "737",
+          "currency": "USD",
+          "needsReview": false,
+          "lineItemCount": 3,
+          "issues": []
+        }
+      ],
+      "field_errors": []
+    },
+    "14_ledger.xls": {
+      "format": "xls",
+      "expected_status": "processable",
+      "document_id": "cbd60687-e0ff-4976-8a2d-7f93194916eb",
+      "status": "COMPLETED",
+      "error_code": null,
+      "timed_out": false,
+      "wall_seconds": 58.67,
+      "processing_seconds": 0.1,
+      "document_issue_codes": [],
+      "events": [
+        {
+          "stage": "text_extraction",
+          "status": "STARTED",
+          "durationMs": null,
+          "message": null
+        },
+        {
+          "stage": "text_extraction",
+          "status": "SUCCEEDED",
+          "durationMs": 31,
+          "message": "1 page(s) extracted (1 spreadsheet)"
+        },
+        {
+          "stage": "invoice_extraction",
+          "status": "STARTED",
+          "durationMs": null,
+          "message": null
+        },
+        {
+          "stage": "invoice_extraction",
+          "status": "SUCCEEDED",
+          "durationMs": 23,
+          "message": "2 invoice(s) (2 table); 0 model call(s), 0 cached"
+        },
+        {
+          "stage": "validation",
+          "status": "STARTED",
+          "durationMs": null,
+          "message": null
+        },
+        {
+          "stage": "validation",
+          "status": "SUCCEEDED",
+          "durationMs": 25,
+          "message": "passed: 2 invoice(s) checked, 0 need review (0 error(s), 0 warning(s))"
+        },
+        {
+          "stage": "search_indexing",
+          "status": "STARTED",
+          "durationMs": null,
+          "message": null
+        },
+        {
+          "stage": "search_indexing",
+          "status": "SUCCEEDED",
+          "durationMs": 44,
+          "message": "Indexed 1 text passage(s) and 2 invoice summary(ies) for keyword and semantic search"
+        }
+      ],
+      "extracted_invoice_count": 2,
+      "expected_invoice_count": 2,
+      "extracted": [
+        {
+          "invoiceNumber": "INV-834EA-016",
+          "invoiceDate": "2026-08-11",
+          "dueDate": null,
+          "supplierName": "Redwood Timber Supply",
+          "customerName": "BuildRight Homes",
+          "subtotal": "2500",
+          "taxAmount": "250",
+          "totalAmount": "2750",
+          "currency": "USD",
+          "needsReview": false,
+          "lineItemCount": 0,
+          "issues": []
+        },
+        {
+          "invoiceNumber": "INV-834EA-017",
+          "invoiceDate": "2026-08-25",
+          "dueDate": null,
+          "supplierName": "Redwood Timber Supply",
+          "customerName": "Cascade Builders",
+          "subtotal": "1820.4",
+          "taxAmount": "182.04",
+          "totalAmount": "2002.44",
+          "currency": "USD",
+          "needsReview": false,
+          "lineItemCount": 0,
+          "issues": []
+        }
+      ],
+      "field_errors": []
+    },
+    "15_invoices.csv": {
+      "format": "csv",
+      "expected_status": "processable",
+      "document_id": "56891c97-d525-471f-a02b-370a02247037",
+      "status": "COMPLETED",
+      "error_code": null,
+      "timed_out": false,
+      "wall_seconds": 58.67,
+      "processing_seconds": 0.11,
+      "document_issue_codes": [],
+      "events": [
+        {
+          "stage": "text_extraction",
+          "status": "STARTED",
+          "durationMs": null,
+          "message": null
+        },
+        {
+          "stage": "text_extraction",
+          "status": "SUCCEEDED",
+          "durationMs": 36,
+          "message": "1 page(s) extracted (1 spreadsheet)"
+        },
+        {
+          "stage": "invoice_extraction",
+          "status": "STARTED",
+          "durationMs": null,
+          "message": null
+        },
+        {
+          "stage": "invoice_extraction",
+          "status": "SUCCEEDED",
+          "durationMs": 23,
+          "message": "3 invoice(s) (3 table); 0 model call(s), 0 cached"
+        },
+        {
+          "stage": "validation",
+          "status": "STARTED",
+          "durationMs": null,
+          "message": null
+        },
+        {
+          "stage": "validation",
+          "status": "SUCCEEDED",
+          "durationMs": 29,
+          "message": "passed: 3 invoice(s) checked, 0 need review (0 error(s), 0 warning(s))"
+        },
+        {
+          "stage": "search_indexing",
+          "status": "STARTED",
+          "durationMs": null,
+          "message": null
+        },
+        {
+          "stage": "search_indexing",
+          "status": "SUCCEEDED",
+          "durationMs": 53,
+          "message": "Indexed 1 text passage(s) and 3 invoice summary(ies) for keyword and semantic search"
+        }
+      ],
+      "extracted_invoice_count": 3,
+      "expected_invoice_count": 3,
+      "extracted": [
+        {
+          "invoiceNumber": "INV-834EA-018",
+          "invoiceDate": "2026-10-01",
+          "dueDate": "2026-10-31",
+          "supplierName": "Brightside Cleaning Co",
+          "customerName": "Dunder Paper Co",
+          "subtotal": "560",
+          "taxAmount": "56",
+          "totalAmount": "616",
+          "currency": "USD",
+          "needsReview": false,
+          "lineItemCount": 0,
+          "issues": []
+        },
+        {
+          "invoiceNumber": "INV-834EA-019",
+          "invoiceDate": "2026-10-08",
+          "dueDate": "2026-11-07",
+          "supplierName": "Brightside Cleaning Co",
+          "customerName": "Vandelay Imports",
+          "subtotal": "312.75",
+          "taxAmount": "31.28",
+          "totalAmount": "344.03",
+          "currency": "USD",
+          "needsReview": false,
+          "lineItemCount": 0,
+          "issues": []
+        },
+        {
+          "invoiceNumber": "INV-834EA-020",
+          "invoiceDate": "2026-10-15",
+          "dueDate": "2026-11-14",
+          "supplierName": "Brightside Cleaning Co",
+          "customerName": "Dunder Paper Co",
+          "subtotal": "1045",
+          "taxAmount": "104.5",
+          "totalAmount": "1149.5",
+          "currency": "USD",
+          "needsReview": false,
+          "lineItemCount": 0,
+          "issues": []
+        }
+      ],
+      "field_errors": []
+    },
+    "16_sparse_fields.pdf": {
+      "format": "pdf",
+      "expected_status": "processable",
+      "document_id": "938c86a3-f194-4034-9c01-30785cb1e9ab",
+      "status": "COMPLETED",
+      "error_code": null,
+      "timed_out": false,
+      "wall_seconds": 70.77,
+      "processing_seconds": 10.58,
+      "document_issue_codes": [],
+      "events": [
+        {
+          "stage": "text_extraction",
+          "status": "STARTED",
+          "durationMs": null,
+          "message": null
+        },
+        {
+          "stage": "text_extraction",
+          "status": "SUCCEEDED",
+          "durationMs": 31,
+          "message": "1 page(s) extracted (1 text_layer)"
+        },
+        {
+          "stage": "invoice_extraction",
+          "status": "STARTED",
+          "durationMs": null,
+          "message": null
+        },
+        {
+          "stage": "invoice_extraction",
+          "status": "SUCCEEDED",
+          "durationMs": 10484,
+          "message": "1 invoice(s) (1 llm); 1 model call(s), 0 cached"
+        },
+        {
+          "stage": "validation",
+          "status": "STARTED",
+          "durationMs": null,
+          "message": null
+        },
+        {
+          "stage": "validation",
+          "status": "SUCCEEDED",
+          "durationMs": 22,
+          "message": "passed: 1 invoice(s) checked, 0 need review (0 error(s), 0 warning(s))"
+        },
+        {
+          "stage": "search_indexing",
+          "status": "STARTED",
+          "durationMs": null,
+          "message": null
+        },
+        {
+          "stage": "search_indexing",
+          "status": "SUCCEEDED",
+          "durationMs": 37,
+          "message": "Indexed 1 text passage(s) and 1 invoice summary(ies) for keyword and semantic search"
+        }
+      ],
+      "extracted_invoice_count": 1,
+      "expected_invoice_count": 1,
+      "extracted": [
+        {
+          "invoiceNumber": "INV-834EA-021",
+          "invoiceDate": "2026-11-30",
+          "dueDate": null,
+          "supplierName": "Jade Photography Studio",
+          "customerName": null,
+          "subtotal": "750",
+          "taxAmount": null,
+          "totalAmount": "750",
+          "currency": "USD",
+          "needsReview": false,
+          "lineItemCount": 1,
+          "issues": []
+        }
+      ],
+      "field_errors": []
+    },
+    "17_clean_eur.pdf": {
+      "format": "pdf",
+      "expected_status": "processable",
+      "document_id": "2414c750-7261-4444-bb31-dfd74ce85b2f",
+      "status": "COMPLETED",
+      "error_code": null,
+      "timed_out": false,
+      "wall_seconds": 94.87,
+      "processing_seconds": 26.48,
+      "document_issue_codes": [],
+      "events": [
+        {
+          "stage": "text_extraction",
+          "status": "STARTED",
+          "durationMs": null,
+          "message": null
+        },
+        {
+          "stage": "text_extraction",
+          "status": "SUCCEEDED",
+          "durationMs": 31,
+          "message": "1 page(s) extracted (1 text_layer)"
+        },
+        {
+          "stage": "invoice_extraction",
+          "status": "STARTED",
+          "durationMs": null,
+          "message": null
+        },
+        {
+          "stage": "invoice_extraction",
+          "status": "SUCCEEDED",
+          "durationMs": 26438,
+          "message": "1 invoice(s) (1 llm); 1 model call(s), 0 cached"
+        },
+        {
+          "stage": "validation",
+          "status": "STARTED",
+          "durationMs": null,
+          "message": null
+        },
+        {
+          "stage": "validation",
+          "status": "SUCCEEDED",
+          "durationMs": 25,
+          "message": "passed: 1 invoice(s) checked, 0 need review (0 error(s), 0 warning(s))"
+        },
+        {
+          "stage": "search_indexing",
+          "status": "STARTED",
+          "durationMs": null,
+          "message": null
+        },
+        {
+          "stage": "search_indexing",
+          "status": "SUCCEEDED",
+          "durationMs": 44,
+          "message": "Indexed 1 text passage(s) and 1 invoice summary(ies) for keyword and semantic search"
+        }
+      ],
+      "extracted_invoice_count": 1,
+      "expected_invoice_count": 1,
+      "extracted": [
+        {
+          "invoiceNumber": "INV-834EA-022",
+          "invoiceDate": "2026-12-10",
+          "dueDate": "2027-01-09",
+          "supplierName": "Nordic Software AB",
+          "customerName": "Contoso Europe BV",
+          "subtotal": "1225",
+          "taxAmount": "306.25",
+          "totalAmount": "1531.25",
+          "currency": "EUR",
+          "needsReview": false,
+          "lineItemCount": 2,
+          "issues": []
+        }
+      ],
+      "field_errors": []
+    },
+    "18_corrupted.pdf": {
+      "format": "pdf",
+      "expected_status": "FAILED",
+      "document_id": "6a7db7a8-fb19-47a0-8176-f1162e3a0030",
+      "status": "FAILED",
+      "error_code": "CORRUPTED_FILE",
+      "timed_out": false,
+      "wall_seconds": 76.81,
+      "processing_seconds": 0.02,
+      "document_issue_codes": [],
+      "events": [
+        {
+          "stage": "text_extraction",
+          "status": "STARTED",
+          "durationMs": null,
+          "message": null
+        },
+        {
+          "stage": "text_extraction",
+          "status": "FAILED",
+          "durationMs": 24,
+          "message": "CORRUPTED_FILE: The PDF is damaged or not a valid PDF."
+        }
+      ],
+      "extracted_invoice_count": 0,
+      "expected_invoice_count": 0,
+      "extracted": [],
+      "field_errors": []
+    },
+    "19_letter.pdf": {
+      "format": "pdf",
+      "expected_status": "processable",
+      "document_id": "937ec856-8082-4a19-bbbd-6856e5d64979",
+      "status": "NEEDS_REVIEW",
+      "error_code": null,
+      "timed_out": false,
+      "wall_seconds": 85.85,
+      "processing_seconds": 10.21,
+      "document_issue_codes": ["no_invoice_found", "pages_skipped"],
+      "events": [
+        {
+          "stage": "text_extraction",
+          "status": "STARTED",
+          "durationMs": null,
+          "message": null
+        },
+        {
+          "stage": "text_extraction",
+          "status": "SUCCEEDED",
+          "durationMs": 31,
+          "message": "1 page(s) extracted (1 text_layer)"
+        },
+        {
+          "stage": "invoice_extraction",
+          "status": "STARTED",
+          "durationMs": null,
+          "message": null
+        },
+        {
+          "stage": "invoice_extraction",
+          "status": "SUCCEEDED",
+          "durationMs": 10196,
+          "message": "0 invoice(s) (none); 1 model call(s), 0 cached; warnings: not_an_invoice:pages_1-1, no_invoice_found"
+        },
+        {
+          "stage": "validation",
+          "status": "STARTED",
+          "durationMs": null,
+          "message": null
+        },
+        {
+          "stage": "validation",
+          "status": "SUCCEEDED",
+          "durationMs": 17,
+          "message": "needs review: 0 invoice(s) checked, 0 need review (1 error(s), 1 warning(s))"
+        },
+        {
+          "stage": "search_indexing",
+          "status": "STARTED",
+          "durationMs": null,
+          "message": null
+        },
+        {
+          "stage": "search_indexing",
+          "status": "SUCCEEDED",
+          "durationMs": 32,
+          "message": "Indexed 1 text passage(s) and 0 invoice summary(ies) for keyword and semantic search"
+        }
+      ],
+      "extracted_invoice_count": 0,
+      "expected_invoice_count": 0,
+      "extracted": [],
+      "field_errors": []
+    }
+  }
+}

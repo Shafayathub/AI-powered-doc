@@ -2,7 +2,29 @@
 
 Upload invoices, receipts, scanned PDFs, images and spreadsheets; extract invoice data with OCR + an LLM; validate it; search it through an API and a web UI.
 
-> Status: **Milestone 5 — corrections, approvals and reprocessing through the API.** See [`.claude/prds/document-intelligence-system.prd.md`](.claude/prds/document-intelligence-system.prd.md) for requirements and milestones.
+> Status: **complete.** All seven tasks of the assignment are implemented: document processing, AI extraction, validation, REST API with background jobs, database with keyword and semantic search, web UI, and tests with a measured evaluation. Requirements and milestones: [`.claude/prds/document-intelligence-system.prd.md`](.claude/prds/document-intelligence-system.prd.md).
+
+| Document                                                   | What it covers                                                           |
+| ---------------------------------------------------------- | ------------------------------------------------------------------------ |
+| [`docs/architecture.md`](docs/architecture.md)             | Component and sequence diagrams, design decisions, scalability, security |
+| [`docs/database.md`](docs/database.md)                     | ER diagram and what each table stores                                    |
+| [`docs/evaluation.md`](docs/evaluation.md)                 | Labeled evaluation: accuracy, success/failure rate, timing               |
+| [`docs/test-results.md`](docs/test-results.md)             | Automated test results                                                   |
+| [`docs/ai-disclosure.md`](docs/ai-disclosure.md)           | AI tools, prompts and how output was verified                            |
+| [`docs/walkthrough-script.md`](docs/walkthrough-script.md) | Script for the recorded walkthrough                                      |
+
+## Results at a glance
+
+Measured on a labeled set of 19 files / 23 invoices covering every format (see [`docs/evaluation.md`](docs/evaluation.md)):
+
+| Metric                                                                  | Result                                                                        |
+| ----------------------------------------------------------------------- | ----------------------------------------------------------------------------- |
+| Field-level extraction accuracy                                         | **97.3%** (214/220 fields)                                                    |
+| Document success rate (valid files)                                     | **100%** (18/18); the corrupted file failed with `CORRUPTED_FILE` as intended |
+| Invented values                                                         | **0**                                                                         |
+| Seeded errors caught by validation (math error, duplicate, non-invoice) | 3/3                                                                           |
+| Search checks (keyword, cross-language semantic, filters)               | 3/3                                                                           |
+| Worker processing time per document, median / max                       | 10.6 s / 26.5 s                                                               |
 
 ## Repository layout
 
@@ -38,7 +60,21 @@ pnpm db:migrate               # create the database schema
 pnpm dev                      # web :3000, api :4000, worker
 ```
 
-Open http://localhost:3000 — the System status card shows the API, database and Redis.
+Open http://localhost:3000. The badge in the header shows whether the API, database and Redis are up.
+
+If port 3000 or 4000 is taken, run the web app with `API_URL=http://localhost:<api port>` and pick other ports with `next dev --port` and `API_PORT`.
+
+On its first start the worker downloads the search embedding model (about 220 MB) into `storage/models`. Search by keyword works meanwhile; semantic search starts once the model has loaded.
+
+## Using the web app
+
+| Page                             | What you can do                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
+| -------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Documents** (`/`)              | Drag and drop many files at once (PDF, JPG, PNG, TIFF, XLSX, XLS, CSV). Watch each one move through queued → processing (pages done / total) → completed, needs review or failed; the list refreshes itself while work is in progress. Filter by status; see totals at a glance.                                                                                                                                                                                                                                                                                                |
+| **Document** (`/documents/<id>`) | One card per extracted invoice: every field with how it was obtained (extracted, missing, ambiguous, not found in the document, corrected), line items, and validation errors and warnings. **Correct** any value or line item (re-validated automatically, with a correction history), **Approve** an invoice or the document as it is, **Re-validate**, or **Reprocess** a failed or wrong document (it asks before discarding review work). Tabs show the extracted text per page (text layer, OCR with confidence, or spreadsheet) and the processing history with timings. |
+| **Search** (`/search`)           | Hybrid, keyword or semantic search with highlighted snippets, plus filters for supplier, customer, invoice number, currency, date range, total range and "needs review". Semantic search matches meaning across languages, e.g. "office supplies" finds German _Büromaterial_ invoices.                                                                                                                                                                                                                                                                                         |
+
+The browser talks only to the web app. Its route `/api/v1/*` forwards documents, invoices and search requests to the API and adds the API key on the server.
 
 ## Using the API
 
@@ -82,6 +118,14 @@ curl -X POST http://localhost:4000/api/v1/documents/<id>/reprocess -H "x-api-key
 
 # Validate again without re-extracting (e.g. if queueing failed after a correction)
 curl -X POST http://localhost:4000/api/v1/documents/<id>/revalidate -H "x-api-key: $API_KEY"
+
+# Search: hybrid (default), keyword or semantic, optionally narrowed by filters
+curl -G http://localhost:4000/api/v1/search -H "x-api-key: $API_KEY" \
+  --data-urlencode "q=office supplies" --data-urlencode "currency=EUR" --data-urlencode "dateFrom=2024-01-01"
+
+# Filters alone list matching invoices, newest invoice date first
+curl -G http://localhost:4000/api/v1/search -H "x-api-key: $API_KEY" \
+  --data-urlencode "supplier=müller" --data-urlencode "minTotal=100" --data-urlencode "needsReview=true"
 ```
 
 ## How documents are processed
@@ -149,6 +193,48 @@ An invoice with any `error` gets `needsReview: true`. A document with such an in
 
 Known limits: documents are compared only with documents uploaded before them. If an earlier upload finishes extraction after a later one has already been validated, that duplicate is missed. Two adjacent pages with the same invoice number are read as one two-page invoice, not as a duplicate.
 
+## How search works
+
+`GET /api/v1/search` finds invoices, and passages of documents, by words and by meaning.
+
+**Parameters**
+
+| Parameter              | Meaning                                                                                                                              |
+| ---------------------- | ------------------------------------------------------------------------------------------------------------------------------------ |
+| `q`                    | Search text, up to 300 characters. Supports `"exact phrases"`, `or`, and `-excluded` words                                           |
+| `mode`                 | `hybrid` (default), `keyword` or `semantic`                                                                                          |
+| `supplier`, `customer` | Case-insensitive "contains" match on the invoice's names                                                                             |
+| `invoiceNumber`        | Case-insensitive "contains" match (`%` and `_` are literal characters)                                                               |
+| `currency`             | 3-letter code                                                                                                                        |
+| `dateFrom`, `dateTo`   | Invoice date range, `YYYY-MM-DD`, inclusive                                                                                          |
+| `minTotal`, `maxTotal` | Total amount range, inclusive                                                                                                        |
+| `needsReview`          | `true` or `false`                                                                                                                    |
+| `status`, `documentId` | The document's status, or one document only                                                                                          |
+| `offset`, `limit`      | Paging; `limit` 1-50 (default 20). With `q`, results are ranked from the best 200 passages per method, so `offset` must be below 200 |
+
+Without `q`, the filters list matching invoices, newest invoice date first, with an exact `total`, and page through all of them.
+
+With `q`, `total` counts the results among the ranked passages. `capped: true` means a method reached its 200-passage limit, so weaker matches exist beyond the ones shown; narrow the search with filters to reach them.
+
+**Each result** is one invoice, or a document when the matching text isn't tied to one invoice (for example a page shared by several invoices). It contains:
+
+- `invoice`: number, supplier, customer, dates, total, currency and `needsReview`.
+- `match`: the passage that matched, with its `kind` (`PAGE` text or the `INVOICE` summary), `pageNumber`, a `snippet`, and `highlights`. Highlights are `[start, end)` ranges of the snippet that matched the keywords, in UTF-16 code units, as JavaScript's `String.slice` counts them.
+- `matchedBy`: `keyword`, `semantic` or both.
+- `score`: depends on the mode. Keyword gives the text rank, semantic the cosine similarity, and hybrid the fused score.
+
+**How it is built**
+
+- **Index:** after a document is processed, the worker splits each page into overlapping passages of about 80 words, and writes one summary per invoice (number, parties, dates, amounts, items). These are stored in `document_chunks` with a full-text vector and an embedding. Indexing never fails a document: if it breaks, the document stays usable and its history records the failure.
+- **Keyword search:** PostgreSQL full text. English stemming makes "invoices" find "invoice", and an exact-word index keeps German, French and codes such as `INV-0042` exact.
+- **Semantic search:** a local, free model ([`paraphrase-multilingual-MiniLM-L12-v2`](https://huggingface.co/sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2), 384 dimensions, 50+ languages) on ONNX Runtime, through `fastembed`. "office supplies" finds a German invoice for _Kopierpapier_ and _Toner_. Invoices are embedded by who sold what (`supplier: items`), because numbers and dates make every invoice look alike to the model. pgvector compares exact cosine distances with no approximate index, so filters never hide matches.
+- **Hybrid search** combines the two rankings by reciprocal rank fusion. A result found both ways rises to the top, and its keyword passage is shown, because only that one can be highlighted.
+- **Query embeddings:** the API is TypeScript and the model lives in the worker. The worker serves `POST /embed` on `127.0.0.1:4200`, protected by `API_KEY`, so queries and documents use the same model. If the worker is down, hybrid search falls back to keyword results with a `warnings` entry, and `mode=semantic` answers `503`.
+- **Freshness:** a correction re-indexes that document's invoice summaries. Reprocessing removes the old passages as soon as it starts and indexes the new ones when it finishes. Every 10 minutes, and when the worker starts, a backfill indexes finished documents that have no passages or lack embeddings, such as ones processed before search existed. A document it can't index yet is skipped until the next round, so it never holds up the rest.
+- **Locking:** passages are swapped in one transaction under the document-row lock that reviewer actions also take, and only if no invoice changed since they were read. Otherwise the indexer reads again, up to 3 times. Writing 5,000 passages (a 1,000-page PDF) holds the lock for about 1.2 s.
+
+**Limits:** no single similarity score separates "related" from "unrelated" for this model. Measured on sample invoices, related pairs score about 0.4–0.55 and unrelated ones about 0.15, but the ranges overlap. Semantic search therefore treats similarity below 0.2 as noise and otherwise relies on ranking; hybrid mode is the most precise. Exact search scans every embedding, which is fast at this scale (thousands of passages). Millions would need an approximate index such as HNSW, created in a hand-written migration.
+
 ## Reviewing and correcting
 
 1. **Correct** with `PATCH /invoices/:id`:
@@ -168,23 +254,35 @@ Corrections, approvals and reprocess requests each run in one database transacti
 
 ## Scripts
 
-| Command              | What it does                               |
-| -------------------- | ------------------------------------------ |
-| `pnpm dev`           | Run web, API and worker in watch mode      |
-| `pnpm build`         | Build every package                        |
-| `pnpm test`          | Run Vitest (TS) and pytest (worker) suites |
-| `pnpm lint`          | ESLint (TS) and Ruff (worker)              |
-| `pnpm typecheck`     | `tsc --noEmit` (TS) and mypy (worker)      |
-| `pnpm db:migrate`    | Create/apply a development migration       |
-| `pnpm infra:up/down` | Start/stop Postgres and Redis              |
+| Command                                                                                      | What it does                                                                    |
+| -------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------- |
+| `pnpm dev`                                                                                   | Run web, API and worker in watch mode                                           |
+| `pnpm build`                                                                                 | Build every package                                                             |
+| `pnpm test`                                                                                  | Run Vitest (TS) and pytest (worker) suites                                      |
+| `pnpm lint`                                                                                  | ESLint (TS) and Ruff (worker)                                                   |
+| `pnpm typecheck`                                                                             | `tsc --noEmit` (TS) and mypy (worker)                                           |
+| `pnpm db:migrate`                                                                            | Create/apply a development migration                                            |
+| `uv run python ../../eval/generate.py && uv run python ../../eval/run.py` (in `apps/worker`) | Rebuild the labeled dataset and re-run the evaluation against the running stack |
+| `pnpm infra:up/down`                                                                         | Start/stop Postgres and Redis                                                   |
+
+To rebuild the search index (for example after changing how passages are embedded), empty `document_chunks`. The worker's backfill re-indexes every finished document within 10 minutes, or straight away when the worker restarts.
 
 ## Security baseline
 
 - `/api/v1/*` requires an `x-api-key` header (constant-time comparison).
+- The worker's embedding endpoint listens on localhost only and requires the same key.
 - The web app calls the API from the server only; the key is never sent to the browser.
 - Helmet security headers, restricted CORS origin, 1 MB JSON body limit, no stack traces in error responses.
 - Secrets live in `.env`, which is git-ignored.
 
+## Known limitations
+
+- **Invoices spanning pages:** a two-page invoice whose header is on page 1 and totals on page 2 can come out as two records with the same number. Both are flagged for review, so nothing is accepted silently. Merging them is the next improvement.
+- **Degraded scans:** on a heavily degraded scan, line items can be missed while the header fields are read. The invoice is still checked against its totals, but a missing table alone does not flag it.
+- **Free-tier LLM:** extraction depends on free Gemini and OpenRouter quotas. When both are unavailable the rule-based extractor takes over and the invoice is flagged for review.
+- **Cross-verification** of a PDF against another PDF or a spreadsheet (mentioned in the brief's scenario) is not built.
+- **Single tenant:** one API key, no user accounts.
+
 ## AI-assisted development
 
-This project is built with AI assistance (Claude Code). Prompts and disclosures will be collected in `docs/ai-disclosure.md` as required by the assignment.
+This project was built with AI assistance (Claude Code). [`docs/ai-disclosure.md`](docs/ai-disclosure.md) lists the tools, the prompts and how the output was verified.

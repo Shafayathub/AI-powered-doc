@@ -1,7 +1,7 @@
 import logging
 import os
 from collections.abc import Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Literal
 from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
@@ -58,6 +58,11 @@ class Settings:
     llm_providers: tuple[LlmProviderSettings, ...] = ()
     llm_requests_per_minute: int = 10
     llm_max_calls_per_document: int = 50
+    # Shared with the API: it authenticates the API's calls to the query-embedding endpoint.
+    api_key: str | None = field(default=None, repr=False)
+    embedding_host: str = "127.0.0.1"
+    embedding_port: int = 4200
+    model_cache_dir: Path = REPO_ROOT / "storage" / "models"
 
 
 def parse_log_level(value: str) -> int:
@@ -115,4 +120,8 @@ def load_settings(environ: Mapping[str, str] | None = None) -> Settings:
         llm_providers=parse_llm_providers(env),
         llm_requests_per_minute=int(env.get("LLM_REQUESTS_PER_MINUTE", "10")),
         llm_max_calls_per_document=int(env.get("LLM_MAX_CALLS_PER_DOCUMENT", "50")),
+        api_key=env.get("API_KEY") or None,
+        embedding_host=env.get("EMBEDDING_HOST", "127.0.0.1"),
+        embedding_port=int(env.get("EMBEDDING_PORT", "4200")),
+        model_cache_dir=resolve_storage_dir(env.get("MODEL_CACHE_DIR", "./storage/models")),
     )

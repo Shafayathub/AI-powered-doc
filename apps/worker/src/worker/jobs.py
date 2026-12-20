@@ -19,6 +19,7 @@ from worker.extraction.text import meaningful_length
 from worker.extraction.types import DocumentKind, DocumentReader, ExtractedPage
 from worker.invoices.extractor import InvoiceExtractor
 from worker.repository import DocumentRepository
+from worker.search.indexer import SearchIndexer
 from worker.storage import resolve_storage_path
 from worker.validation.validator import COMPLETED, DocumentValidator
 
@@ -27,6 +28,7 @@ logger = logging.getLogger(__name__)
 EXTRACTION_STAGE = "text_extraction"
 INVOICE_STAGE = "invoice_extraction"
 VALIDATION_STAGE = "validation"
+INDEXING_STAGE = "search_indexing"
 _END = object()
 
 
@@ -74,8 +76,10 @@ class DocumentProcessor:
         reader_factory: ReaderFactory | None = None,
         invoice_extractor: InvoiceExtractor | None = None,
         validator: DocumentValidator | None = None,
+        indexer: SearchIndexer | None = None,
     ) -> None:
         self._repository = repository
+        self._indexer = indexer
         self._invoice_extractor = invoice_extractor
         self._validator = validator
         self._storage_dir = storage_dir
@@ -163,6 +167,8 @@ class DocumentProcessor:
             raise
 
         await self._repository.complete(document_id, final_status)
+        # After completing, so results are usable without waiting for the index.
+        await self._index(document_id, include_pages=True)
         return {"documentId": str(document_id), "status": final_status}
 
     async def _revalidate(self, document_id: UUID) -> dict[str, Any]:
@@ -191,11 +197,39 @@ class DocumentProcessor:
             verdict.message if verdict.applied else skipped,
             round((time.perf_counter() - started) * 1000),
         )
+        # Corrected values must be findable; page text did not change.
+        await self._index(document_id, include_pages=False)
         return {
             "documentId": str(document_id),
             "status": verdict.status,
             "applied": verdict.applied,
         }
+
+    async def _index(self, document_id: UUID, *, include_pages: bool) -> None:
+        """Best-effort: a document stays usable (and listed) when indexing fails."""
+        if self._indexer is None:
+            return
+        started = time.perf_counter()
+        await self._record_event(document_id, INDEXING_STAGE, "STARTED")
+        try:
+            summary = await self._indexer.run(document_id, include_pages=include_pages)
+        except Exception as error:
+            logger.exception("Search indexing of document %s failed", document_id)
+            await self._record_event(
+                document_id,
+                INDEXING_STAGE,
+                "FAILED",
+                f"Unexpected error: {type(error).__name__}",
+                round((time.perf_counter() - started) * 1000),
+            )
+            return
+        await self._record_event(
+            document_id,
+            INDEXING_STAGE,
+            "SUCCEEDED",
+            summary.message,
+            round((time.perf_counter() - started) * 1000),
+        )
 
     async def _record_event(
         self,

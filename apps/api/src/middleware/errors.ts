@@ -1,4 +1,5 @@
 import type { ErrorRequestHandler, RequestHandler } from 'express';
+import { HttpError } from '../http-error.js';
 
 export const notFoundHandler: RequestHandler = (_req, res) => {
   res.status(404).json({ error: { message: 'Not found' } });
@@ -23,6 +24,11 @@ export const errorHandler: ErrorRequestHandler = (err: unknown, req, res, next) 
   } else {
     req.log.warn({ err }, 'Client request error');
   }
-  const message = status < 500 && err instanceof Error ? err.message : 'Internal server error';
+  // HttpError messages are written for clients (e.g. "the queue is unavailable; try again
+  // shortly"); other 5xx errors may carry internals and are never echoed.
+  const message =
+    err instanceof HttpError || (status < 500 && err instanceof Error)
+      ? err.message
+      : 'Internal server error';
   res.status(status).json({ error: { message } });
 };

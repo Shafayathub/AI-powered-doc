@@ -63,9 +63,9 @@ Baseline security the brief asks for: upload type and size checks, authenticated
 | 3 | Structured invoice extraction | Every processed document produces invoice JSON with missing or uncertain fields marked, never guessed | complete | — |
 | 4 | Validation and review flags | Records with missing fields, math mismatches or duplicates are flagged for manual review with readable reasons | complete | — |
 | 5 | API with background processing | Uploads return immediately; status, results, corrections and reprocessing of failed jobs work through the API | complete | — |
-| 6 | Searchable history | Past documents can be found by keyword filters and by meaning (semantic search) | pending | — |
-| 7 | Review web interface | A clerk can upload, watch progress, inspect results, fix values and search from the browser | pending | — |
-| 8 | Measured evaluation and submission package | Tests pass. The evaluation report shows real accuracy, timing, success and failure rates. README, architecture diagram, database schema, AI disclosure and walkthrough script are done | pending | — |
+| 6 | Searchable history | Past documents can be found by keyword filters and by meaning (semantic search) | complete | — |
+| 7 | Review web interface | A clerk can upload, watch progress, inspect results, fix values and search from the browser | complete | `.claude/plans/final-sprint.plan.md` |
+| 8 | Measured evaluation and submission package | Tests pass. The evaluation report shows real accuracy, timing, success and failure rates. README, architecture diagram, database schema, AI disclosure and walkthrough script are done | complete (video recorded by the owner) | `.claude/plans/final-sprint.plan.md` |
 | 9 | (Stretch) Cross-verification | A user can compare two PDFs, or a PDF and a spreadsheet, and see where invoice data differs | pending | — |
 
 ## Open Questions

@@ -13,6 +13,10 @@ from worker.invoices.extractor import InvoiceExtractor
 from worker.jobs import DocumentProcessor
 from worker.llm.client import PROVIDER_BASE_URLS, LlmClient, ProviderConfig
 from worker.repository import PostgresDocumentRepository
+from worker.search.backfill import backfill_pass
+from worker.search.embedder import FastEmbedder
+from worker.search.indexer import SearchIndexer
+from worker.search.server import create_embedding_app, start_embedding_server
 from worker.validation.validator import DocumentValidator
 
 logger = logging.getLogger("worker")
@@ -20,6 +24,8 @@ logger = logging.getLogger("worker")
 # A PROCESSING document whose progress has not moved for this long is treated as abandoned.
 STALL_TIMEOUT_SECONDS = 15 * 60
 SWEEP_INTERVAL_SECONDS = 5 * 60
+# Indexes documents processed before search existed, or whose embedding failed earlier.
+BACKFILL_INTERVAL_SECONDS = 10 * 60
 
 
 def build_llm_client(settings: Settings, repository: PostgresDocumentRepository) -> LlmClient:
@@ -52,6 +58,30 @@ async def sweep_stalled_documents(repository: PostgresDocumentRepository) -> Non
         await asyncio.sleep(SWEEP_INTERVAL_SECONDS)
 
 
+async def backfill_search_index(
+    repository: PostgresDocumentRepository, embedder: FastEmbedder, indexer: SearchIndexer
+) -> None:
+    model_ready = False
+    while True:
+        try:
+            if not model_ready:
+                # Downloads the model on the very first run (~220 MB), then loads it from disk.
+                await asyncio.to_thread(embedder.load)
+                model_ready = True
+                logger.info("Embedding model ready: %s", embedder.model_name)
+            report = await backfill_pass(repository, indexer)
+            if report.indexed or report.failed:
+                logger.info(
+                    "Search backfill: %d document(s) indexed, %d to retry later",
+                    report.indexed,
+                    len(report.failed),
+                )
+        except Exception:
+            # Until the model loads, new documents are still indexed for keyword search.
+            logger.warning("Search backfill could not run; retrying later", exc_info=True)
+        await asyncio.sleep(BACKFILL_INTERVAL_SECONDS)
+
+
 def install_stop_handlers(stop: asyncio.Event) -> None:
     loop = asyncio.get_running_loop()
     for sig in (signal.SIGINT, signal.SIGTERM):
@@ -82,6 +112,8 @@ async def main() -> None:
     await pool.open(wait=True)
     repository = PostgresDocumentRepository(pool)
     llm = build_llm_client(settings, repository)
+    embedder = FastEmbedder(settings.model_cache_dir)
+    indexer = SearchIndexer(repository, embedder)
     processor = DocumentProcessor(
         repository,
         settings.storage_dir,
@@ -89,6 +121,7 @@ async def main() -> None:
         settings.ocr_dpi,
         invoice_extractor=InvoiceExtractor(repository, llm, settings.llm_max_calls_per_document),
         validator=DocumentValidator(repository),
+        indexer=indexer,
     )
     worker = Worker(
         DOCUMENTS_QUEUE,
@@ -102,14 +135,35 @@ async def main() -> None:
         settings.storage_dir,
     )
 
+    embedding_server = None
+    if settings.api_key:
+        embedding_server = await start_embedding_server(
+            create_embedding_app(embedder, settings.api_key),
+            settings.embedding_host,
+            settings.embedding_port,
+        )
+        logger.info(
+            "Query embeddings on http://%s:%d/embed",
+            settings.embedding_host,
+            settings.embedding_port,
+        )
+    else:
+        logger.warning("API_KEY is not set: semantic search queries are disabled")
+
     stop = asyncio.Event()
     install_stop_handlers(stop)
-    sweeper = asyncio.create_task(sweep_stalled_documents(repository))
+    background = [
+        asyncio.create_task(sweep_stalled_documents(repository)),
+        asyncio.create_task(backfill_search_index(repository, embedder, indexer)),
+    ]
     try:
         await stop.wait()
     finally:
         logger.info("Shutting down worker")
-        sweeper.cancel()
+        for task in background:
+            task.cancel()
+        if embedding_server is not None:
+            await embedding_server.cleanup()
         await worker.close()
         await llm.aclose()
         await pool.close()

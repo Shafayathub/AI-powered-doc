@@ -7,7 +7,7 @@ const SHUTDOWN_TIMEOUT_MS = 10_000;
 
 const env = loadEnv();
 const logger = createLogger(env.LOG_LEVEL);
-const deps = await createDependencies(env);
+const deps = await createDependencies(env, logger);
 
 const app = createApp({
   apiKey: env.API_KEY,
@@ -21,6 +21,7 @@ const app = createApp({
     maxUploadBytes: env.MAX_UPLOAD_MB * 1024 * 1024,
     maxFilesPerUpload: env.MAX_FILES_PER_UPLOAD,
   },
+  search: deps.search,
   logger,
 });
 
