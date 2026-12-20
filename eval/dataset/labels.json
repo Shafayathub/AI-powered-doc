@@ -1,6 +1,6 @@
 {
-  "token": "834EA",
-  "generated_at": "2026-12-21T01:36:25",
+  "token": "83828",
+  "generated_at": "2026-12-21T01:50:15",
   "files": {
     "01_clean_simple.pdf": {
       "format": "pdf",
@@ -10,7 +10,7 @@
       "expected_issue_codes": [],
       "invoices": [
         {
-          "invoice_number": "INV-834EA-001",
+          "invoice_number": "INV-83828-001",
           "invoice_date": "2026-11-03",
           "due_date": "2026-12-03",
           "supplier_name": "Northwind Office Supplies Ltd",
@@ -51,7 +51,7 @@
       "expected_issue_codes": [],
       "invoices": [
         {
-          "invoice_number": "INV-834EA-002",
+          "invoice_number": "INV-83828-002",
           "invoice_date": "2026-10-15",
           "due_date": "2026-11-14",
           "supplier_name": "Blue Harbor Consulting LLP",
@@ -98,7 +98,7 @@
       "expected_issue_codes": [],
       "invoices": [
         {
-          "invoice_number": "INV-834EA-003",
+          "invoice_number": "INV-83828-003",
           "invoice_date": "2026-09-30",
           "due_date": "2026-10-30",
           "supplier_name": "Vertex Hardware Distribution Inc",
@@ -205,7 +205,7 @@
       "expected_issue_codes": [],
       "invoices": [
         {
-          "invoice_number": "INV-834EA-004",
+          "invoice_number": "INV-83828-004",
           "invoice_date": "2026-11-20",
           "due_date": "2026-12-20",
           "supplier_name": "Greenleaf Catering Co",
@@ -231,7 +231,7 @@
           "line_item_count": 2
         },
         {
-          "invoice_number": "INV-834EA-005",
+          "invoice_number": "INV-83828-005",
           "invoice_date": "2026-11-27",
           "due_date": "2026-12-27",
           "supplier_name": "Greenleaf Catering Co",
@@ -272,7 +272,7 @@
       "expected_issue_codes": [],
       "invoices": [
         {
-          "invoice_number": "RE-834EA-006",
+          "invoice_number": "RE-83828-006",
           "invoice_date": "2026-11-12",
           "due_date": "2026-12-12",
           "supplier_name": "Mueller Bueromoebel GmbH",
@@ -313,7 +313,7 @@
       "expected_issue_codes": ["total_mismatch"],
       "invoices": [
         {
-          "invoice_number": "INV-834EA-007",
+          "invoice_number": "INV-83828-007",
           "invoice_date": "2026-12-01",
           "due_date": "2026-12-31",
           "supplier_name": "Pinnacle Print Services",
@@ -354,7 +354,7 @@
       "expected_issue_codes": ["duplicate_invoice", "duplicate_file", "possible_duplicate"],
       "invoices": [
         {
-          "invoice_number": "INV-834EA-001",
+          "invoice_number": "INV-83828-001",
           "invoice_date": "2026-11-03",
           "due_date": "2026-12-03",
           "supplier_name": "Northwind Office Supplies Ltd",
@@ -396,7 +396,7 @@
       "expected_issue_codes": [],
       "invoices": [
         {
-          "invoice_number": "INV-834EA-008",
+          "invoice_number": "INV-83828-008",
           "invoice_date": "2026-10-02",
           "due_date": "2026-11-01",
           "supplier_name": "Riverside Plumbing Services",
@@ -431,7 +431,7 @@
       "expected_issue_codes": [],
       "invoices": [
         {
-          "invoice_number": "INV-834EA-009",
+          "invoice_number": "INV-83828-009",
           "invoice_date": "2026-11-08",
           "due_date": "2026-12-08",
           "supplier_name": "Summit Electrical Contractors",
@@ -472,7 +472,7 @@
       "expected_issue_codes": [],
       "invoices": [
         {
-          "invoice_number": "INV-834EA-010",
+          "invoice_number": "INV-83828-010",
           "invoice_date": "2026-12-05",
           "due_date": "2027-01-04",
           "supplier_name": "Clearwater IT Services",
@@ -507,7 +507,7 @@
       "expected_issue_codes": [],
       "invoices": [
         {
-          "invoice_number": "INV-834EA-011",
+          "invoice_number": "INV-83828-011",
           "invoice_date": "2026-10-21",
           "due_date": "2026-11-20",
           "supplier_name": "Oakridge Landscaping",
@@ -542,7 +542,7 @@
       "expected_issue_codes": [],
       "invoices": [
         {
-          "invoice_number": "INV-834EA-012",
+          "invoice_number": "INV-83828-012",
           "invoice_date": "2026-11-16",
           "due_date": "2026-12-16",
           "supplier_name": "Harborview Freight Ltd",
@@ -583,7 +583,7 @@
       "expected_issue_codes": [],
       "invoices": [
         {
-          "invoice_number": "INV-834EA-013",
+          "invoice_number": "INV-83828-013",
           "invoice_date": "2026-09-05",
           "due_date": "2026-10-05",
           "supplier_name": "Polar Cold Storage Ltd",
@@ -609,7 +609,7 @@
           "line_item_count": 2
         },
         {
-          "invoice_number": "INV-834EA-014",
+          "invoice_number": "INV-83828-014",
           "invoice_date": "2026-09-12",
           "due_date": "2026-10-12",
           "supplier_name": "Polar Cold Storage Ltd",
@@ -629,7 +629,7 @@
           "line_item_count": 1
         },
         {
-          "invoice_number": "INV-834EA-015",
+          "invoice_number": "INV-83828-015",
           "invoice_date": "2026-09-19",
           "due_date": "2026-10-19",
           "supplier_name": "Polar Cold Storage Ltd",
@@ -670,7 +670,7 @@
       "expected_issue_codes": [],
       "invoices": [
         {
-          "invoice_number": "INV-834EA-016",
+          "invoice_number": "INV-83828-016",
           "invoice_date": "2026-08-11",
           "due_date": null,
           "supplier_name": "Redwood Timber Supply",
@@ -690,7 +690,7 @@
           "line_item_count": null
         },
         {
-          "invoice_number": "INV-834EA-017",
+          "invoice_number": "INV-83828-017",
           "invoice_date": "2026-08-25",
           "due_date": null,
           "supplier_name": "Redwood Timber Supply",
@@ -719,7 +719,7 @@
       "expected_issue_codes": [],
       "invoices": [
         {
-          "invoice_number": "INV-834EA-018",
+          "invoice_number": "INV-83828-018",
           "invoice_date": "2026-10-01",
           "due_date": "2026-10-31",
           "supplier_name": "Brightside Cleaning Co",
@@ -739,7 +739,7 @@
           "line_item_count": null
         },
         {
-          "invoice_number": "INV-834EA-019",
+          "invoice_number": "INV-83828-019",
           "invoice_date": "2026-10-08",
           "due_date": "2026-11-07",
           "supplier_name": "Brightside Cleaning Co",
@@ -759,7 +759,7 @@
           "line_item_count": null
         },
         {
-          "invoice_number": "INV-834EA-020",
+          "invoice_number": "INV-83828-020",
           "invoice_date": "2026-10-15",
           "due_date": "2026-11-14",
           "supplier_name": "Brightside Cleaning Co",
@@ -788,7 +788,7 @@
       "expected_issue_codes": [],
       "invoices": [
         {
-          "invoice_number": "INV-834EA-021",
+          "invoice_number": "INV-83828-021",
           "invoice_date": "2026-11-30",
           "due_date": null,
           "supplier_name": "Jade Photography Studio",
@@ -817,7 +817,7 @@
       "expected_issue_codes": [],
       "invoices": [
         {
-          "invoice_number": "INV-834EA-022",
+          "invoice_number": "INV-83828-022",
           "invoice_date": "2026-12-10",
           "due_date": "2027-01-09",
           "supplier_name": "Nordic Software AB",

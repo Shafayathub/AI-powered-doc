@@ -12,6 +12,7 @@ Upload invoices, receipts, scanned PDFs, images and spreadsheets; extract invoic
 | [`docs/test-results.md`](docs/test-results.md)             | Automated test results                                                   |
 | [`docs/ai-disclosure.md`](docs/ai-disclosure.md)           | AI tools, prompts and how output was verified                            |
 | [`docs/walkthrough-script.md`](docs/walkthrough-script.md) | Script for the recorded walkthrough                                      |
+| [`docs/video-script-short.md`](docs/video-script-short.md) | Short (3½ minute) presentation script for the video                      |
 
 ## Results at a glance
 
@@ -19,12 +20,12 @@ Measured on a labeled set of 19 files / 23 invoices covering every format (see [
 
 | Metric                                                                  | Result                                                                        |
 | ----------------------------------------------------------------------- | ----------------------------------------------------------------------------- |
-| Field-level extraction accuracy                                         | **97.3%** (214/220 fields)                                                    |
+| Field-level extraction accuracy                                         | **99.5%** (219/220 fields)                                                    |
 | Document success rate (valid files)                                     | **100%** (18/18); the corrupted file failed with `CORRUPTED_FILE` as intended |
 | Invented values                                                         | **0**                                                                         |
 | Seeded errors caught by validation (math error, duplicate, non-invoice) | 3/3                                                                           |
 | Search checks (keyword, cross-language semantic, filters)               | 3/3                                                                           |
-| Worker processing time per document, median / max                       | 10.6 s / 26.5 s                                                               |
+| Worker processing time per document, median / max                       | 10.3 s / 26.7 s                                                               |
 
 ## Repository layout
 
@@ -277,7 +278,7 @@ To rebuild the search index (for example after changing how passages are embedde
 
 ## Known limitations
 
-- **Invoices spanning pages:** a two-page invoice whose header is on page 1 and totals on page 2 can come out as two records with the same number. Both are flagged for review, so nothing is accepted silently. Merging them is the next improvement.
+- **Invoices spanning pages** are joined when every page repeats the same invoice number or a continuation page has none. Pages that print _different_ numbers are treated as different invoices.
 - **Degraded scans:** on a heavily degraded scan, line items can be missed while the header fields are read. The invoice is still checked against its totals, but a missing table alone does not flag it.
 - **Free-tier LLM:** extraction depends on free Gemini and OpenRouter quotas. When both are unavailable the rule-based extractor takes over and the invoice is flagged for review.
 - **Cross-verification** of a PDF against another PDF or a spreadsheet (mentioned in the brief's scenario) is not built.

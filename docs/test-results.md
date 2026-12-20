@@ -4,11 +4,11 @@ Run on 2026-12-21 with `pnpm turbo run build typecheck lint test` from the repos
 
 | Package                 | Runner             | Test files | Tests   | Result         |
 | ----------------------- | ------------------ | ---------- | ------- | -------------- |
-| `apps/worker` (Python)  | pytest             | 29         | 321     | passed         |
+| `apps/worker` (Python)  | pytest             | 29         | 324     | passed         |
 | `apps/api` (TypeScript) | Vitest + Supertest | 12         | 137     | passed         |
 | `apps/web` (TypeScript) | Vitest             | 2          | 10      | passed         |
 | `packages/shared`       | Vitest             | 1          | 2       | passed         |
-| **Total**               |                    | **44**     | **470** | **all passed** |
+| **Total**               |                    | **44**     | **473** | **all passed** |
 
 Integration tests run against the real database: `apps/api/test/prisma-*.integration.test.ts` and `apps/worker/tests/test_repository_integration.py`.
 

@@ -14,7 +14,9 @@ _NUMBER_TOKEN = re.compile(r"\(?-?\d+(?:[.,']\d+)*\)?")
 INVOICE_NUMBER = re.compile(
     r"\b(?:invoice|inv|bill|receipt|rechnung|facture|factura)\s*"
     r"(?:no\.?|nr\.?|number|num\.?|#|id|n°|nº)?\s*[:#.\-]?\s*"
-    r"(?P<value>[A-Z0-9][A-Z0-9\-/._]{1,40})",
+    # The value must contain a digit, so a heading such as "INVOICE" cannot swallow the label
+    # "Invoice No:" that follows and leave "INV-123" to be read as "123".
+    r"(?P<value>(?=[A-Z0-9\-/._]*\d)[A-Z0-9][A-Z0-9\-/._]{1,40})",
     re.IGNORECASE,
 )
 _INVOICE_DATE = re.compile(
