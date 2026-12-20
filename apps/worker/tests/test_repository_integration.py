@@ -171,3 +171,243 @@ async def test_sweeper_fails_documents_whose_progress_stopped(pool: AsyncConnect
     finally:
         await _cleanup(pool, stalled)
         await _cleanup(pool, active)
+
+
+async def test_invoices_round_trip_and_reprocessing_clears_them(pool: AsyncConnectionPool) -> None:
+    from datetime import date
+    from decimal import Decimal
+
+    from worker.invoices.grounding import ground_invoice
+    from worker.invoices.schema import ExtractionMethod, FieldSource, InvoiceRecord
+    from worker.invoices.segments import SourcePage  # noqa: F401  (documents the page type)
+
+    text = (
+        "ACME\nInvoice No INV-9\nDate: 3 April 2024\nDue: 03/05/2024\n"
+        "Total: 1,200.50 EUR\nWidget 2 600.25 1,200.50"
+    )
+    fields = ground_invoice(
+        {
+            "invoice_number": "INV-9",
+            "invoice_date": "2024-04-03",
+            "due_date": "2024-05-03",
+            "total_amount": 1200.5,
+            "currency": "EUR",
+            "line_items": [
+                {"description": "Widget", "quantity": 2, "unit_price": 600.25, "amount": 1200.5}
+            ],
+        },
+        text,
+        FieldSource.LLM,
+    )
+    document_id = await _insert_document(pool, "PDF", "documents/x.pdf")
+    repository = PostgresDocumentRepository(pool)
+    try:
+        record = InvoiceRecord(ExtractionMethod.LLM, fields, "gemini/m", 1, 1, sequence=1)
+        await repository.replace_invoices(document_id, [record])
+        await repository.replace_invoices(document_id, [record])  # idempotent
+
+        async with pool.connection() as conn:
+            rows = await (
+                await conn.execute(
+                    "SELECT invoice_number, invoice_date, total_amount, currency, method, model, "
+                    "line_items, field_status, warnings FROM invoices WHERE document_id = %s",
+                    (document_id,),
+                )
+            ).fetchall()
+        [row] = rows
+        assert row[:6] == (
+            "INV-9",
+            date(2024, 4, 3),
+            Decimal("1200.5000"),
+            "EUR",
+            "LLM",
+            "gemini/m",
+        )
+        assert row[6] == [
+            {"description": "Widget", "quantity": "2", "unitPrice": "600.25", "amount": "1200.5"}
+        ]
+        assert row[7]["invoiceNumber"] == {"status": "extracted", "source": "llm"}
+        assert row[7]["dueDate"] == {
+            "status": "ambiguous",
+            "source": "llm",
+            "candidates": ["2024-05-03", "2024-03-05"],
+        }
+        assert row[8] == []
+
+        await repository.start_processing(document_id)
+        async with pool.connection() as conn:
+            left = await (
+                await conn.execute(
+                    "SELECT count(*) FROM invoices WHERE document_id = %s", (document_id,)
+                )
+            ).fetchone()
+        assert left == (0,)
+    finally:
+        await _cleanup(pool, document_id)
+
+
+async def test_model_responses_are_cached(pool: AsyncConnectionPool) -> None:
+    repository = PostgresDocumentRepository(pool)
+    key = f"test-{uuid4()}"
+    try:
+        assert await repository.get_llm_response(key) is None
+        await repository.put_llm_response(key, "gemini", "m", {"invoices": []}, 10, 5, 120)
+        await repository.put_llm_response(key, "other", "m2", {"x": 1}, None, None, None)
+        cached = await repository.get_llm_response(key)
+        assert cached is not None
+        assert (cached.provider, cached.model, cached.data) == ("gemini", "m", {"invoices": []})
+    finally:
+        async with pool.connection() as conn:
+            await conn.execute("DELETE FROM llm_responses WHERE cache_key = %s", (key,))
+
+
+async def test_pages_load_back_with_their_tables(
+    pool: AsyncConnectionPool, tmp_path: Path, ocr_engine: RapidOcrEngine
+) -> None:
+    from .factories import xlsx_workbook
+
+    (tmp_path / "documents").mkdir()
+    key = f"documents/{uuid4()}.xlsx"
+    xlsx_workbook(tmp_path / key)
+    document_id = await _insert_document(pool, "SPREADSHEET", key)
+    try:
+        processor = DocumentProcessor(PostgresDocumentRepository(pool), tmp_path, ocr_engine)
+        await processor(FakeJob(data={"documentId": str(document_id)}))
+        pages = await PostgresDocumentRepository(pool).load_source_pages(document_id)
+        assert pages[0].sheet_name == "Invoices"
+        assert pages[0].table_rows is not None
+        assert pages[0].table_rows[0][0] == "invoice_number"
+    finally:
+        await _cleanup(pool, document_id)
+
+
+async def test_validation_results_are_saved_and_earlier_invoices_found(
+    pool: AsyncConnectionPool,
+) -> None:
+    from decimal import Decimal
+
+    from worker.invoices.schema import (
+        ExtractionMethod,
+        FieldSource,
+        FieldState,
+        FieldStatus,
+        GroundedFields,
+        InvoiceRecord,
+    )
+    from worker.validation.validator import DocumentValidator
+
+    def record(number: str) -> InvoiceRecord:
+        values = {
+            "invoice_number": number,
+            "supplier_name": "ACME Ltd",
+            "total_amount": Decimal("100"),
+        }
+        state = FieldState(FieldStatus.EXTRACTED, FieldSource.LLM)
+        fields = GroundedFields(values, {k: state for k in values})
+        return InvoiceRecord(ExtractionMethod.LLM, fields, "m", 1, 1, sequence=1)
+
+    repository = PostgresDocumentRepository(pool)
+    key = f"documents/{uuid4()}.pdf"
+    first = await _insert_document(pool, "PDF", key)
+    second = await _insert_document(pool, "PDF", key)
+    try:
+        async with pool.connection() as conn:  # same bytes, uploaded later
+            await conn.execute(
+                "UPDATE documents SET sha256 = 'same', created_at = now() - interval '1 hour' "
+                "WHERE id = %s",
+                (first,),
+            )
+            await conn.execute("UPDATE documents SET sha256 = 'same' WHERE id = %s", (second,))
+        await repository.replace_invoices(first, [record("INV-7")])
+        await repository.replace_invoices(second, [record("inv 7")])
+        async with pool.connection() as conn:  # keys exist before validation runs
+            keys = await (
+                await conn.execute(
+                    "SELECT supplier_key, duplicate_key FROM invoices WHERE document_id = %s",
+                    (first,),
+                )
+            ).fetchone()
+        assert keys == ("acme", "acme|INV7")
+        async with pool.connection() as conn:  # unchecked invoices count as needing review
+            pending = await (
+                await conn.execute(
+                    "SELECT needs_review FROM invoices WHERE document_id = %s", (second,)
+                )
+            ).fetchone()
+        assert pending == (True,)
+        await repository.save_extraction_warnings(second, ["llm_unavailable"])
+
+        validator = DocumentValidator(repository)
+        assert (await validator.run(first)).status == "NEEDS_REVIEW"  # no invoice date
+        summary = await validator.run(second)
+
+        assert summary.status == "NEEDS_REVIEW"
+        async with pool.connection() as conn:
+            inv = await (
+                await conn.execute(
+                    "SELECT issues, needs_review, supplier_key, duplicate_key FROM invoices "
+                    "WHERE document_id = %s",
+                    (second,),
+                )
+            ).fetchone()
+            doc = await (
+                await conn.execute(
+                    "SELECT issues, extraction_warnings FROM documents WHERE id = %s", (second,)
+                )
+            ).fetchone()
+        assert inv is not None and doc is not None
+        by_code = {issue["code"]: issue for issue in inv[0]}
+        assert set(by_code) == {"missing_field", "duplicate_invoice"}  # date, and currency
+        assert by_code["duplicate_invoice"]["details"]["duplicates"][0]["documentId"] == str(first)
+        assert inv[1:] == (True, "acme", "acme|INV7")
+        assert [issue["code"] for issue in doc[0]] == ["model_unavailable", "duplicate_file"]
+        assert doc[1] == ["llm_unavailable"]
+
+        await repository.complete(second, "NEEDS_REVIEW")
+        await repository.start_processing(second)  # reprocessing clears validation results
+        async with pool.connection() as conn:
+            cleared = await (
+                await conn.execute(
+                    "SELECT issues, extraction_warnings FROM documents WHERE id = %s", (second,)
+                )
+            ).fetchone()
+        assert cleared == ([], [])
+    finally:
+        await _cleanup(pool, first)
+        await _cleanup(pool, second)
+
+
+async def test_lookalikes_are_found_in_sql_by_supplier_date_and_total(
+    pool: AsyncConnectionPool,
+) -> None:
+    from datetime import date
+    from decimal import Decimal
+
+    from worker.validation.validator import PossibleDuplicateQuery
+
+    repository = PostgresDocumentRepository(pool)
+    first = await _insert_document(pool, "PDF", f"documents/{uuid4()}.pdf")
+    second = await _insert_document(pool, "PDF", f"documents/{uuid4()}.pdf")
+    supplier = f"lookalike {uuid4().hex}"
+    try:
+        async with pool.connection() as conn:
+            await conn.execute(
+                "UPDATE documents SET created_at = now() - interval '1 hour' WHERE id = %s",
+                (first,),
+            )
+            for sequence, total in ((1, "100.0000"), (2, "999.0000")):
+                await conn.execute(
+                    """
+                    INSERT INTO invoices (document_id, sequence, method, supplier_key,
+                                          invoice_date, total_amount, currency)
+                    VALUES (%s, %s, 'LLM', %s, '2024-05-01', %s, 'EUR')
+                    """,
+                    (first, sequence, supplier, total),
+                )
+        query = PossibleDuplicateQuery(supplier, date(2024, 5, 1), Decimal("100"))
+        found = await repository.find_earlier_lookalikes(second, [query])
+        assert [(m.ref.sequence, m.currency) for m in found] == [(1, "EUR")]
+        assert await repository.find_earlier_lookalikes(first, [query]) == []  # not later ones
+    finally:
+        await _cleanup(pool, first)
+        await _cleanup(pool, second)

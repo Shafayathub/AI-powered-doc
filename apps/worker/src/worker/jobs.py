@@ -17,12 +17,16 @@ from worker.extraction.ocr import OcrEngine
 from worker.extraction.pipeline import open_reader
 from worker.extraction.text import meaningful_length
 from worker.extraction.types import DocumentKind, DocumentReader, ExtractedPage
+from worker.invoices.extractor import InvoiceExtractor
 from worker.repository import DocumentRepository
 from worker.storage import resolve_storage_path
+from worker.validation.validator import COMPLETED, DocumentValidator
 
 logger = logging.getLogger(__name__)
 
 EXTRACTION_STAGE = "text_extraction"
+INVOICE_STAGE = "invoice_extraction"
+VALIDATION_STAGE = "validation"
 _END = object()
 
 
@@ -68,8 +72,12 @@ class DocumentProcessor:
         engine: OcrEngine,
         ocr_dpi: int = 200,
         reader_factory: ReaderFactory | None = None,
+        invoice_extractor: InvoiceExtractor | None = None,
+        validator: DocumentValidator | None = None,
     ) -> None:
         self._repository = repository
+        self._invoice_extractor = invoice_extractor
+        self._validator = validator
         self._storage_dir = storage_dir
         self._open_reader: ReaderFactory = reader_factory or (
             lambda path, kind: open_reader(path, kind, engine, ocr_dpi)
@@ -88,6 +96,7 @@ class DocumentProcessor:
             raise UnknownJobError(f"Document {payload.document_id} does not exist")
 
         document_id = document.id
+        stage = EXTRACTION_STAGE
         started = time.perf_counter()
 
         def elapsed_ms() -> int:
@@ -95,14 +104,33 @@ class DocumentProcessor:
 
         try:
             await self._repository.start_processing(document_id)
-            await self._record_event(document_id, "STARTED")
+            await self._record_event(document_id, stage, "STARTED")
             path = resolve_storage_path(self._storage_dir, document.storage_key)
             summary = await self._extract(document_id, path, document.kind)
+            await self._record_event(document_id, stage, "SUCCEEDED", summary, elapsed_ms())
+
+            if self._invoice_extractor is not None:
+                stage, started = INVOICE_STAGE, time.perf_counter()
+                await self._record_event(document_id, stage, "STARTED")
+                result = await self._invoice_extractor.run(document_id)
+                await self._record_event(
+                    document_id, stage, "SUCCEEDED", result.message, elapsed_ms()
+                )
+
+            final_status = COMPLETED
+            if self._validator is not None:
+                stage, started = VALIDATION_STAGE, time.perf_counter()
+                await self._record_event(document_id, stage, "STARTED")
+                verdict = await self._validator.run(document_id)
+                final_status = verdict.status
+                await self._record_event(
+                    document_id, stage, "SUCCEEDED", verdict.message, elapsed_ms()
+                )
         except DocumentProcessingError as error:
             logger.info("Document %s failed: %s (%s)", document_id, error.message, error.code)
             await self._repository.fail(document_id, error.code, error.message)
             await self._record_event(
-                document_id, "FAILED", f"{error.code}: {error.message}", elapsed_ms()
+                document_id, stage, "FAILED", f"{error.code}: {error.message}", elapsed_ms()
             )
             return {"documentId": str(document_id), "status": "FAILED", "errorCode": error.code}
         except Exception as error:
@@ -115,26 +143,28 @@ class DocumentProcessor:
                         "Processing failed after several attempts. It can be retried later.",
                     )
             await self._record_event(
-                document_id, "FAILED", f"Unexpected error: {type(error).__name__}", elapsed_ms()
+                document_id,
+                stage,
+                "FAILED",
+                f"Unexpected error: {type(error).__name__}",
+                elapsed_ms(),
             )
             raise
 
-        await self._repository.complete(document_id)
-        await self._record_event(document_id, "SUCCEEDED", summary, elapsed_ms())
-        return {"documentId": str(document_id), "status": "COMPLETED"}
+        await self._repository.complete(document_id, final_status)
+        return {"documentId": str(document_id), "status": final_status}
 
     async def _record_event(
         self,
         document_id: UUID,
+        stage: str,
         status: str,
         message: str | None = None,
         duration_ms: int | None = None,
     ) -> None:
         # History is best-effort: failing to record it must never change the outcome.
         try:
-            await self._repository.add_event(
-                document_id, EXTRACTION_STAGE, status, message, duration_ms
-            )
+            await self._repository.add_event(document_id, stage, status, message, duration_ms)
         except Exception:
             logger.warning("Could not record %s event for %s", status, document_id, exc_info=True)
 

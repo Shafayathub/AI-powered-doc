@@ -180,3 +180,86 @@ async def test_failing_history_writes_never_hide_the_outcome(
 
     assert result["status"] == "FAILED"
     assert repository.documents[document_id].status == "FAILED"
+
+
+async def test_invoices_are_extracted_after_the_text(
+    storage: Path, ocr_engine: RapidOcrEngine
+) -> None:
+    from worker.invoices.extractor import InvoiceExtractor
+    from worker.invoices.schema import ExtractionMethod
+
+    repository = FakeRepository()
+    document_id, path = _setup(repository, storage, DocumentKind.PDF, "invoice.pdf")
+    digital_pdf(path, pages=1)
+    processor = DocumentProcessor(
+        repository, storage, ocr_engine, invoice_extractor=InvoiceExtractor(repository, llm=None)
+    )
+
+    result = await processor(FakeJob(data={"documentId": str(document_id)}))
+
+    state = repository.documents[document_id]
+    assert result["status"] == "COMPLETED"
+    [invoice] = state.invoices
+    assert invoice.method is ExtractionMethod.RULES
+    assert invoice.fields.values["invoice_number"] == "INV-2024-0042"
+    stages = [(stage, status) for stage, status, _ in state.events]
+    assert stages == [
+        ("text_extraction", "STARTED"),
+        ("text_extraction", "SUCCEEDED"),
+        ("invoice_extraction", "STARTED"),
+        ("invoice_extraction", "SUCCEEDED"),
+    ]
+    assert "1 invoice(s) (1 rules)" in (state.events[-1][2] or "")
+
+
+async def test_an_invoice_stage_crash_is_recorded_against_that_stage(
+    storage: Path, ocr_engine: RapidOcrEngine
+) -> None:
+    class Exploding:
+        async def run(self, document_id: UUID) -> None:
+            raise RuntimeError("boom")
+
+    repository = FakeRepository()
+    document_id, path = _setup(repository, storage, DocumentKind.PDF, "invoice.pdf")
+    digital_pdf(path, pages=1)
+    processor = DocumentProcessor(
+        repository,
+        storage,
+        ocr_engine,
+        invoice_extractor=Exploding(),  # type: ignore[arg-type]
+    )
+    with pytest.raises(RuntimeError):
+        await processor(FakeJob(data={"documentId": str(document_id)}))
+    assert repository.documents[document_id].events[-1][:2] == ("invoice_extraction", "FAILED")
+
+
+async def test_validation_decides_the_final_status(
+    storage: Path, ocr_engine: RapidOcrEngine
+) -> None:
+    from worker.invoices.extractor import InvoiceExtractor
+    from worker.validation.issues import IssueCode
+    from worker.validation.validator import DocumentValidator
+
+    repository = FakeRepository()
+    document_id, path = _setup(repository, storage, DocumentKind.PDF, "invoice.pdf")
+    digital_pdf(path, pages=1)
+    processor = DocumentProcessor(
+        repository,
+        storage,
+        ocr_engine,
+        invoice_extractor=InvoiceExtractor(repository, llm=None),
+        validator=DocumentValidator(repository),
+    )
+
+    result = await processor(FakeJob(data={"documentId": str(document_id)}))
+
+    state = repository.documents[document_id]
+    [validation] = state.validations
+    codes = {issue.code for issue in validation.issues}
+    # The sample has no supplier label, and rules-only extraction is flagged.
+    assert IssueCode.EXTRACTED_WITHOUT_MODEL in codes
+    expected = "NEEDS_REVIEW" if validation.needs_review else "COMPLETED"
+    assert result["status"] == state.status == expected
+    assert [d.code for d in state.document_issues] == [IssueCode.MODEL_UNAVAILABLE]
+    assert state.events[-1][:2] == ("validation", "SUCCEEDED")
+    assert state.events[-2][:2] == ("validation", "STARTED")

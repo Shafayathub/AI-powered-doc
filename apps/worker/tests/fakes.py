@@ -1,11 +1,21 @@
 from dataclasses import dataclass, field
 from typing import Any
-from uuid import UUID
+from uuid import UUID, uuid4
 
 from worker.config import PROCESS_DOCUMENT_JOB
 from worker.errors import DocumentErrorCode
 from worker.extraction.types import DocumentKind, ExtractedPage
+from worker.invoices.schema import InvoiceRecord
+from worker.invoices.segments import SourcePage
 from worker.repository import DocumentRecord
+from worker.validation.checks import StoredInvoice
+from worker.validation.issues import Issue
+from worker.validation.validator import (
+    EarlierInvoice,
+    InvoiceValidation,
+    PossibleDuplicateQuery,
+    ValidationInput,
+)
 
 
 @dataclass
@@ -25,6 +35,29 @@ class FakeDocumentState:
     pages: dict[int, ExtractedPage] = field(default_factory=dict)
     error: tuple[DocumentErrorCode, str] | None = None
     events: list[tuple[str, str, str | None]] = field(default_factory=list)
+    invoices: list[InvoiceRecord] = field(default_factory=list)
+    extraction_warnings: list[str] = field(default_factory=list)
+    validations: list[InvoiceValidation] = field(default_factory=list)
+    document_issues: list[Issue] = field(default_factory=list)
+
+
+def stored(record: InvoiceRecord, invoice_id: UUID | None = None) -> StoredInvoice:
+    """The invoice as validation reads it back from the database."""
+    from worker.invoices.schema import camel
+
+    return StoredInvoice(
+        id=invoice_id or uuid4(),
+        sequence=record.sequence,
+        method=record.method,
+        values=dict(record.fields.values),
+        line_items=list(record.fields.line_items),
+        field_status={camel(k): v.to_json() for k, v in record.fields.status.items()},
+        warnings=list(record.fields.warnings),
+        page_start=record.page_start,
+        page_end=record.page_end,
+        sheet_name=record.sheet_name,
+        source_rows=list(record.source_rows),
+    )
 
 
 class FakeRepository:
@@ -43,6 +76,8 @@ class FakeRepository:
     async def start_processing(self, document_id: UUID) -> None:
         state = self.documents[document_id]
         state.status, state.pages, state.error, state.page_count = "PROCESSING", {}, None, None
+        state.invoices, state.extraction_warnings = [], []
+        state.validations, state.document_issues = [], []
 
     async def set_page_count(self, document_id: UUID, page_count: int) -> None:
         self.documents[document_id].page_count = page_count
@@ -50,8 +85,8 @@ class FakeRepository:
     async def save_page(self, document_id: UUID, page: ExtractedPage) -> None:
         self.documents[document_id].pages[page.page_number] = page
 
-    async def complete(self, document_id: UUID) -> None:
-        self.documents[document_id].status = "COMPLETED"
+    async def complete(self, document_id: UUID, status: str = "COMPLETED") -> None:
+        self.documents[document_id].status = status
 
     async def fail(self, document_id: UUID, code: DocumentErrorCode, message: str) -> None:
         state = self.documents[document_id]
@@ -66,3 +101,107 @@ class FakeRepository:
         duration_ms: int | None = None,
     ) -> None:
         self.documents[document_id].events.append((stage, status, message))
+
+    async def load_source_pages(self, document_id: UUID) -> list[SourcePage]:
+        pages = sorted(self.documents[document_id].pages.values(), key=lambda p: p.page_number)
+        return [
+            SourcePage(
+                p.page_number,
+                p.text,
+                p.sheet_name,
+                p.table.rows if p.table else None,
+                tuple(p.warnings),
+            )
+            for p in pages
+        ]
+
+    async def replace_invoices(self, document_id: UUID, invoices: list[InvoiceRecord]) -> None:
+        self.documents[document_id].invoices = list(invoices)
+
+    async def touch(self, document_id: UUID) -> None:
+        return None
+
+    async def save_extraction_warnings(self, document_id: UUID, warnings: list[str]) -> None:
+        self.documents[document_id].extraction_warnings = list(warnings)
+
+    async def load_validation_input(self, document_id: UUID) -> ValidationInput:
+        state = self.documents[document_id]
+        return ValidationInput(
+            document_id, list(state.extraction_warnings), [stored(r) for r in state.invoices]
+        )
+
+    async def find_earlier_duplicates(
+        self, document_id: UUID, duplicate_keys: list[str]
+    ) -> list[EarlierInvoice]:
+        return []
+
+    async def find_earlier_lookalikes(
+        self, document_id: UUID, queries: list[PossibleDuplicateQuery]
+    ) -> list[EarlierInvoice]:
+        return []
+
+    async def save_validation(
+        self, document_id: UUID, results: list[InvoiceValidation], document_issues: list[Issue]
+    ) -> None:
+        state = self.documents[document_id]
+        state.validations, state.document_issues = list(results), list(document_issues)
+
+
+@dataclass
+class FakeInvoiceRepository:
+    pages: list[SourcePage]
+    saved: list[InvoiceRecord] | None = None
+    touches: int = 0
+
+    async def load_source_pages(self, document_id: UUID) -> list[SourcePage]:
+        return self.pages
+
+    async def replace_invoices(self, document_id: UUID, invoices: list[InvoiceRecord]) -> None:
+        self.saved = list(invoices)
+
+    warnings: list[str] | None = None
+
+    async def touch(self, document_id: UUID) -> None:
+        self.touches += 1
+
+    async def save_extraction_warnings(self, document_id: UUID, warnings: list[str]) -> None:
+        self.warnings = list(warnings)
+
+
+@dataclass
+class FakeValidationRepository:
+    """Holds one document's invoices plus invoices from earlier uploads."""
+
+    invoices: list[StoredInvoice]
+    extraction_warnings: list[str] = field(default_factory=list)
+    earlier: list[EarlierInvoice] = field(default_factory=list)
+    earlier_file: Any = None
+    results: list[InvoiceValidation] | None = None
+    document_issues: list[Issue] | None = None
+    duplicate_queries: list[list[str]] = field(default_factory=list)
+    lookalike_queries: list[list[PossibleDuplicateQuery]] = field(default_factory=list)
+
+    async def load_validation_input(self, document_id: UUID) -> ValidationInput:
+        return ValidationInput(
+            document_id, self.extraction_warnings, self.invoices, self.earlier_file
+        )
+
+    async def find_earlier_duplicates(
+        self, document_id: UUID, duplicate_keys: list[str]
+    ) -> list[EarlierInvoice]:
+        self.duplicate_queries.append(duplicate_keys)
+        return [e for e in self.earlier if e.duplicate_key in duplicate_keys]
+
+    async def find_earlier_lookalikes(
+        self, document_id: UUID, queries: list[PossibleDuplicateQuery]
+    ) -> list[EarlierInvoice]:
+        self.lookalike_queries.append(queries)
+        wanted = {(q.supplier_key, q.invoice_date, q.total_amount) for q in queries}
+        return [
+            e for e in self.earlier if (e.supplier_key, e.invoice_date, e.total_amount) in wanted
+        ]
+
+    async def save_validation(
+        self, document_id: UUID, results: list[InvoiceValidation], document_issues: list[Issue]
+    ) -> None:
+        self.results, self.document_issues = list(results), list(document_issues)
