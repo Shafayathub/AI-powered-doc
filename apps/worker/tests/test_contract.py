@@ -71,3 +71,20 @@ def test_invoice_enums_match_shared_contract() -> None:
     assert _array("EXTRACTION_METHODS") == [m.value for m in ExtractionMethod]
     assert _array("FIELD_STATUSES") == [s.value for s in FieldStatus]
     assert _array("FIELD_SOURCES") == [s.value for s in FieldSource]
+
+
+VALIDATION_TS = SHARED_SRC / "validation.ts"
+
+
+def test_issue_codes_and_severities_match_shared_contract() -> None:
+    from worker.validation.issues import IssueCode, Severity
+
+    source = VALIDATION_TS.read_text(encoding="utf-8")
+
+    def array(name: str) -> list[str]:
+        block = re.search(rf"{name} = \[(?P<body>.*?)\]", source, re.S)
+        assert block is not None, name
+        return re.findall(r"'([a-z_]+)'", block.group("body"))
+
+    assert array("ISSUE_CODES") == [code.value for code in IssueCode]
+    assert array("ISSUE_SEVERITIES") == [severity.value for severity in Severity]

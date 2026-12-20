@@ -63,3 +63,12 @@ def test_a_tax_invoice_title_is_not_a_tax_amount() -> None:
 def test_a_net_total_is_not_the_total() -> None:
     found = extract_with_rules("Net Total 100.00\nVAT 20.00\nGrand Total 120.00")
     assert found["total_amount"] == "120.00"
+
+
+def test_a_letter_addressing_a_customer_is_not_an_invoice() -> None:
+    assert extract_with_rules("Dear customer, our office moves in May.") == {}
+
+
+def test_customer_labels_at_the_start_of_a_line() -> None:
+    assert extract_with_rules("Customer: Hooli Inc")["customer_name"] == "Hooli Inc"
+    assert extract_with_rules("Bill To Hooli Inc")["customer_name"] == "Hooli Inc"

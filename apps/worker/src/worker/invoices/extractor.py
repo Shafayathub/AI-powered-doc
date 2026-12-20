@@ -2,6 +2,7 @@
 
 import asyncio
 import logging
+import re
 from collections import Counter
 from collections.abc import Iterator
 from dataclasses import dataclass, field
@@ -41,6 +42,8 @@ class InvoiceRepository(Protocol):
 
     async def touch(self, document_id: UUID) -> None:
         """Signals progress, so a long model stage is not mistaken for a crashed worker."""
+
+    async def save_extraction_warnings(self, document_id: UUID, warnings: list[str]) -> None: ...
 
 
 @dataclass
@@ -118,6 +121,22 @@ def _count_rejected(fields: GroundedFields) -> int:
     return sum(state.status is FieldStatus.REJECTED for state in fields.status.values())
 
 
+NOT_AN_INVOICE = "not_an_invoice"
+POSSIBLE_INVOICE_SKIPPED = "possible_invoice_skipped"
+_INVOICE_WORDS = re.compile(
+    r"\b(invoice|inv\.?\s*no|rechnung|facture|factura|fattura|bill\s+to|amount\s+due|"
+    r"total\s+due|balance\s+due|grand\s+total)\b",
+    re.IGNORECASE,
+)
+
+
+def _skip_warning(text: str, by_rules: GroundedFields, pages: str) -> str:
+    """Names a skipped segment; one that still looks like an invoice must be reviewed."""
+    looks_like_invoice = by_rules.core_field_count() > 0 or _INVOICE_WORDS.search(text)
+    kind = POSSIBLE_INVOICE_SKIPPED if looks_like_invoice else NOT_AN_INVOICE
+    return f"{kind}:pages_{pages}"
+
+
 class InvoiceExtractor:
     def __init__(
         self,
@@ -157,6 +176,7 @@ class InvoiceExtractor:
         if not records:
             summary.warn("no_invoice_found")
         await self._repository.replace_invoices(document_id, records)
+        await self._repository.save_extraction_warnings(document_id, summary.warnings)
         return summary
 
     async def _ask_model(
@@ -206,17 +226,18 @@ class InvoiceExtractor:
 
             if answer is not None:
                 if not answer.is_invoice and by_rules.core_field_count() < 2:
-                    summary.warn(f"not_an_invoice:pages_{pages}")
+                    summary.warn(_skip_warning(text, by_rules, pages))
                     continue
                 by_model = ground_invoice(answer.as_raw(), index, FieldSource.LLM)
                 summary.rejected_values += _count_rejected(by_model)
                 fields, method = merge(by_model, by_rules), ExtractionMethod.LLM
                 if not any(fields.extracted(n) for n in fields.status) and not fields.line_items:
-                    summary.warn(f"no_invoice_fields:pages_{pages}")
+                    # The model took it for an invoice, but none of its values could be verified.
+                    summary.warn(f"{POSSIBLE_INVOICE_SKIPPED}:pages_{pages}")
                     continue
             else:
                 if by_rules.core_field_count() == 0:
-                    summary.warn(f"no_invoice_fields:pages_{pages}")
+                    summary.warn(_skip_warning(text, by_rules, pages))
                     continue
                 fields, method = by_rules, ExtractionMethod.RULES
 

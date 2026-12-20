@@ -2,7 +2,7 @@
 
 Upload invoices, receipts, scanned PDFs, images and spreadsheets; extract invoice data with OCR + an LLM; validate it; search it through an API and a web UI.
 
-> Status: **Milestone 3 — structured invoice extraction.** See [`.claude/prds/document-intelligence-system.prd.md`](.claude/prds/document-intelligence-system.prd.md) for requirements and milestones.
+> Status: **Milestone 4 — validation and review flags.** See [`.claude/prds/document-intelligence-system.prd.md`](.claude/prds/document-intelligence-system.prd.md) for requirements and milestones.
 
 ## Repository layout
 
@@ -56,7 +56,8 @@ curl http://localhost:4000/api/v1/documents/<id> -H "x-api-key: $API_KEY"
 curl "http://localhost:4000/api/v1/documents/<id>/pages?offset=0&limit=20" -H "x-api-key: $API_KEY"
 
 # Invoices found in the document (limit 1-100). Amounts are exact decimal strings,
-# dates are YYYY-MM-DD, and fieldStatus says how each value was obtained.
+# dates are YYYY-MM-DD, fieldStatus says how each value was obtained, and issues /
+# needsReview carry the validation result.
 curl "http://localhost:4000/api/v1/documents/<id>/invoices?offset=0&limit=20" -H "x-api-key: $API_KEY"
 ```
 
@@ -68,7 +69,7 @@ curl "http://localhost:4000/api/v1/documents/<id>/invoices?offset=0&limit=20" -H
 | PDF (scanned)  | Pages without a usable text layer are rendered at `OCR_DPI` and OCR'd (about 0.5 s per page)                                                 |
 | JPG, PNG, TIFF | OCR of every frame, including multi-page TIFFs. Low-confidence results are retried on a cleaned-up copy (upscale, denoise, contrast, deskew) |
 | XLSX, XLS      | Every sheet becomes a page with a table (`tableData.rows`) and a text rendering. Sheets over 5,000 rows are truncated and flagged            |
-| CSV            | Delimiter detection (`,` `;` tab `                                                                                                           | `), UTF-8 then Windows-1252 then detected encoding, ragged rows tolerated |
+| CSV            | Delimiter detection (comma, semicolon, tab, pipe), UTF-8 then Windows-1252 then detected encoding, ragged rows tolerated                     |
 
 OCR uses [RapidOCR](https://github.com/RapidAI/RapidOCR) (PP-OCR models on ONNX Runtime). The models ship inside the Python package, so OCR works offline with no system install.
 
@@ -96,6 +97,34 @@ After the text is read, the worker turns it into invoice records (`invoices` tab
 | `missing`     | Not present in the document                                                                     |
 | `rejected`    | A value was proposed but is not in the document, so it was discarded (`rejectedValue` shows it) |
 | `ambiguous`   | Present but open to more than one reading (`candidates` lists them); a person must decide       |
+
+## How invoices are validated
+
+After extraction every invoice is checked, and each problem is stored as an issue with a sentence a reviewer can act on:
+
+```json
+{
+  "code": "total_mismatch",
+  "severity": "error",
+  "field": "totalAmount",
+  "message": "Subtotal 1,000.00 + tax 200.00 = 1,200.00, but the total is 1,250.00 (difference 50.00).",
+  "details": { "expected": "1200.00", "actual": "1250.00", "difference": "50.00" }
+}
+```
+
+An invoice with any `error` gets `needsReview: true`. A document with such an invoice, or with no invoice at all, finishes as `NEEDS_REVIEW` instead of `COMPLETED`. Warnings are shown but don't block. `GET /documents/:id` adds `reviewCount`, document-level `issues` and `extractionWarnings`.
+
+| Check      | Errors (must review)                                                                                               | Warnings                                                                                                                                                   |
+| ---------- | ------------------------------------------------------------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Fields     | Invoice number, invoice date, supplier or total missing. A field left `ambiguous` (the issue lists the candidates) | Currency missing. A proposed value was discarded because it is not in the document                                                                         |
+| Arithmetic | Subtotal + tax ≠ total (±0.02). Line items don't add up to the subtotal. Tax larger than the subtotal              | Line items vs total when there is no subtotal (shipping may be unlisted). Quantity × unit price ≠ line amount. Tax over 30%. Negative total (credit note?) |
+| Dates      | Due date before the invoice date. Invoice date in the future                                                       | Invoice date before 2000                                                                                                                                   |
+| Duplicates | Same supplier and invoice number seen in an earlier document, or twice in this one                                 | Same supplier, date and total in an earlier document, where one side has no invoice number. The same file was uploaded before                              |
+| Extraction | No invoice found in the document                                                                                   | Read by label rules only (no model available). Text too long, so the middle was skipped. Sheet truncated                                                   |
+
+**Duplicates** are matched on a normalised key: the supplier name without case, accents, punctuation or legal suffixes (`ACME Supplies Ltd.` = `Acme Supplies Limited`), plus the invoice number without case or punctuation (`INV-0042` = `inv 0042`, but not `INV-042`). The first occurrence counts as the original and only later ones are flagged; the issue names the document where it was first seen. Different invoice numbers are never treated as duplicates, even with identical amounts.
+
+Known limits: documents are compared only with documents uploaded before them. If an earlier upload finishes extraction after a later one has already been validated, that duplicate is missed. Two adjacent pages with the same invoice number are read as one two-page invoice, not as a duplicate.
 
 **Models (free tiers):** Gemini `gemini-3.5-flash-lite` first, then OpenRouter `z-ai/glm-5.3:free` as a fallback (`LLM_PROVIDERS`). Requests are paced per provider (`LLM_REQUESTS_PER_MINUTE`) and capped per UTC day (`GEMINI_DAILY_LIMIT`, `OPENROUTER_DAILY_LIMIT`). They are retried on rate limits and server errors. A provider that refuses a request is paused, one whose daily quota is spent waits until UTC midnight, and one whose key is rejected is switched off. Answers are cached in `llm_responses`, so reprocessing a document costs no quota. Text inside documents is treated as data: the prompt tells the model to ignore instructions it contains, and grounding blocks invented values either way.
 

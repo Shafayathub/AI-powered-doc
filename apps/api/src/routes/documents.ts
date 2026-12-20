@@ -15,10 +15,13 @@ export interface DocumentsRouterOptions {
 }
 
 const idParamsSchema = z.object({ id: z.uuid() });
+// Query strings are text: only the literal words true/false are accepted.
+const booleanQuery = z.enum(['true', 'false']).transform((value) => value === 'true');
 const pageQuerySchema = z.object({
   offset: z.coerce.number().int().min(0).default(0),
   limit: z.coerce.number().int().min(1).max(100).default(20),
 });
+const invoiceQuerySchema = pageQuerySchema.extend({ needsReview: booleanQuery.optional() });
 
 function parseOrThrow<T>(schema: z.ZodType<T>, value: unknown, what: string): T {
   const result = schema.safeParse(value);
@@ -96,9 +99,13 @@ export function createDocumentsRouter(options: DocumentsRouterOptions): Router {
 
   router.get('/documents/:id/invoices', async (req, res) => {
     const { id } = parseOrThrow(idParamsSchema, req.params, 'document id');
-    const { offset, limit } = parseOrThrow(pageQuerySchema, req.query, 'pagination parameters');
+    const { offset, limit, needsReview } = parseOrThrow(
+      invoiceQuerySchema,
+      req.query,
+      'invoice list parameters',
+    );
     if (!(await repository.findById(id))) throw new HttpError(404, 'Document not found');
-    const page = await repository.listInvoices(id, offset, limit);
+    const page = await repository.listInvoices(id, offset, limit, { needsReview });
     res.json({ ...page, offset, limit });
   });
 

@@ -59,6 +59,10 @@ model Document {
   errorMessage          String?           @map("error_message")
   processingStartedAt   DateTime?         @map("processing_started_at")
   processingCompletedAt DateTime?         @map("processing_completed_at")
+  /// Notes from invoice extraction, e.g. no_invoice_found, llm_unavailable, text_truncated:...
+  extractionWarnings    String[]          @default([]) @map("extraction_warnings")
+  /// Document-level validation issues: [{code, severity, field, message, details}].
+  issues                Json              @default("[]")
   createdAt             DateTime          @default(now()) @map("created_at")
   updatedAt             DateTime          @default(now()) @updatedAt @map("updated_at")
   pages                 DocumentPage[]
@@ -135,12 +139,23 @@ model Invoice {
   /// Per field: {status: extracted|missing|rejected|ambiguous, source, rejectedValue?, candidates?}.
   fieldStatus     Json             @default("{}") @map("field_status")
   warnings        String[]         @default([])
+  /// Normalised supplier name (lower case, no punctuation or legal suffix such as Ltd/GmbH).
+  supplierKey     String?          @map("supplier_key")
+  /// supplier_key + normalised invoice number; equal keys mean the same invoice.
+  duplicateKey    String?          @map("duplicate_key")
+  /// Validation issues: [{code, severity, field, message, details}].
+  issues          Json             @default("[]")
+  /// True when any issue is an error: a person must check this invoice.
+  needsReview     Boolean          @default(false) @map("needs_review")
   createdAt       DateTime         @default(now()) @map("created_at")
   updatedAt       DateTime         @default(now()) @updatedAt @map("updated_at")
 
   @@unique([documentId, sequence])
   @@index([invoiceNumber])
   @@index([supplierName])
+  @@index([duplicateKey])
+  @@index([supplierKey])
+  @@index([needsReview])
   @@map("invoices")
 }
 

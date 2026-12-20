@@ -13,6 +13,7 @@ from worker.invoices.extractor import InvoiceExtractor
 from worker.jobs import DocumentProcessor
 from worker.llm.client import PROVIDER_BASE_URLS, LlmClient, ProviderConfig
 from worker.repository import PostgresDocumentRepository
+from worker.validation.validator import DocumentValidator
 
 logger = logging.getLogger("worker")
 
@@ -87,6 +88,7 @@ async def main() -> None:
         RapidOcrEngine(),
         settings.ocr_dpi,
         invoice_extractor=InvoiceExtractor(repository, llm, settings.llm_max_calls_per_document),
+        validator=DocumentValidator(repository),
     )
     worker = Worker(
         DOCUMENTS_QUEUE,

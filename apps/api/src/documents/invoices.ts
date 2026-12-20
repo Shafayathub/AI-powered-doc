@@ -1,4 +1,4 @@
-import type { ExtractionMethod, InvoiceField } from '@repo/shared';
+import type { ExtractionMethod, InvoiceField, ValidationIssue } from '@repo/shared';
 import type { FieldState, InvoiceLineItem, InvoiceRecord } from './types.js';
 
 /** Prisma's Decimal, or anything else that prints itself exactly. */
@@ -32,6 +32,8 @@ export interface InvoiceRow {
   lineItems: unknown;
   fieldStatus: unknown;
   warnings: string[];
+  issues: unknown;
+  needsReview: boolean;
 }
 
 /** Trailing zeros come from the NUMERIC(18,4) column, not the document: 1200.5000 -> 1200.5. */
@@ -72,5 +74,12 @@ export function toInvoiceRecord(row: InvoiceRow): InvoiceRecord {
     lineItems: Array.isArray(row.lineItems) ? (row.lineItems as InvoiceLineItem[]) : [],
     fieldStatus: (row.fieldStatus ?? {}) as Partial<Record<InvoiceField, FieldState>>,
     warnings: row.warnings,
+    issues: toIssues(row.issues),
+    needsReview: row.needsReview,
   };
+}
+
+/** JSON columns are typed `unknown`; anything that is not a list of issues reads as none. */
+export function toIssues(value: unknown): ValidationIssue[] {
+  return Array.isArray(value) ? (value as ValidationIssue[]) : [];
 }

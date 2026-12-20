@@ -23,10 +23,12 @@ describe('invoice formatting', () => {
     expect(formatDate(null)).toBeNull();
   });
 
-  it('tolerates unexpected JSON in line items and field status', () => {
+  it('tolerates unexpected JSON in line items, field status and issues', () => {
     const row = {
       lineItems: 'not an array',
       fieldStatus: null,
+      issues: { not: 'a list' },
+      needsReview: false,
       invoiceDate: null,
       dueDate: null,
       subtotal: null,
@@ -36,6 +38,7 @@ describe('invoice formatting', () => {
     const record = toInvoiceRecord(row);
     expect(record.lineItems).toEqual([]);
     expect(record.fieldStatus).toEqual({});
+    expect(record.issues).toEqual([]);
     expect(record.totalAmount).toBe('10');
   });
 });

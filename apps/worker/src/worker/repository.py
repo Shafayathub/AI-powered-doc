@@ -1,4 +1,5 @@
 from dataclasses import dataclass
+from decimal import Decimal
 from typing import Any, Protocol
 from uuid import UUID
 
@@ -7,9 +8,19 @@ from psycopg_pool import AsyncConnectionPool
 
 from worker.errors import DocumentErrorCode
 from worker.extraction.types import DocumentKind, ExtractedPage
-from worker.invoices.schema import INVOICE_FIELDS, InvoiceRecord, camel
+from worker.invoices.schema import INVOICE_FIELDS, ExtractionMethod, InvoiceRecord, LineItem, camel
 from worker.invoices.segments import SourcePage
 from worker.llm.client import CachedResponse
+from worker.validation.checks import StoredInvoice
+from worker.validation.issues import Issue
+from worker.validation.keys import duplicate_key, supplier_key
+from worker.validation.validator import (
+    EarlierInvoice,
+    InvoiceRef,
+    InvoiceValidation,
+    PossibleDuplicateQuery,
+    ValidationInput,
+)
 
 
 @dataclass(frozen=True)
@@ -28,7 +39,7 @@ class DocumentRepository(Protocol):
 
     async def save_page(self, document_id: UUID, page: ExtractedPage) -> None: ...
 
-    async def complete(self, document_id: UUID) -> None: ...
+    async def complete(self, document_id: UUID, status: str = "COMPLETED") -> None: ...
 
     async def fail(self, document_id: UUID, code: DocumentErrorCode, message: str) -> None: ...
 
@@ -46,6 +57,23 @@ STALLED_MESSAGE = (
     "Processing stopped unexpectedly (the worker may have crashed or run out of memory). "
     "It can be retried later."
 )
+
+
+def _text(value: object) -> str | None:
+    return value if isinstance(value, str) else None
+
+
+def _line_item(raw: dict[str, Any]) -> LineItem:
+    def amount(key: str) -> Decimal | None:
+        value = raw.get(key)
+        try:
+            return Decimal(value) if value is not None else None
+        except (ArithmeticError, ValueError, TypeError):
+            return None
+
+    return LineItem(
+        raw.get("description"), amount("quantity"), amount("unitPrice"), amount("amount")
+    )
 
 
 class PostgresDocumentRepository:
@@ -73,7 +101,8 @@ class PostgresDocumentRepository:
                 UPDATE documents
                 SET status = 'PROCESSING', processing_started_at = now(),
                     processing_completed_at = NULL, error_code = NULL, error_message = NULL,
-                    page_count = NULL, processed_pages = 0, updated_at = now()
+                    page_count = NULL, processed_pages = 0, extraction_warnings = '{}',
+                    issues = '[]', updated_at = now()
                 WHERE id = %s
                 """,
                 (document_id,),
@@ -118,16 +147,18 @@ class PostgresDocumentRepository:
                 (document_id,),
             )
 
-    async def complete(self, document_id: UUID) -> None:
+    async def complete(self, document_id: UUID, status: str = "COMPLETED") -> None:
+        if status not in ("COMPLETED", "NEEDS_REVIEW"):
+            raise ValueError(f"Not a final status: {status}")
         async with self._pool.connection() as conn:
             await conn.execute(
                 """
                 UPDATE documents
-                SET status = 'COMPLETED', processing_completed_at = now(), updated_at = now(),
-                    error_code = NULL, error_message = NULL
+                SET status = %s::"DocumentStatus", processing_completed_at = now(),
+                    updated_at = now(), error_code = NULL, error_message = NULL
                 WHERE id = %s
                 """,
-                (document_id,),
+                (status, document_id),
             )
 
     async def fail(self, document_id: UUID, code: DocumentErrorCode, message: str) -> None:
@@ -186,9 +217,11 @@ class PostgresDocumentRepository:
         sql = f"""
             INSERT INTO invoices
               (document_id, sequence, page_start, page_end, sheet_name, source_rows, method,
-               model, {columns}, line_items, field_status, warnings)
+               model, {columns}, line_items, field_status, warnings, supplier_key,
+               duplicate_key, needs_review)
+            -- needs_review stays true until validation has run: unchecked is not "fine".
             VALUES (%s, %s, %s, %s, %s, %s, %s::"ExtractionMethod", %s, {placeholders},
-                    %s, %s, %s)
+                    %s, %s, %s, %s, %s, true)
         """
         params = [
             (
@@ -204,6 +237,13 @@ class PostgresDocumentRepository:
                 Jsonb([item.to_json() for item in record.fields.line_items]),
                 Jsonb({camel(k): v.to_json() for k, v in record.fields.status.items()}),
                 record.fields.warnings,
+                # Stored now, not only at validation, so documents processed in parallel can
+                # already find this one's invoices.
+                supplier_key(_text(record.fields.values.get("supplier_name"))),
+                duplicate_key(
+                    _text(record.fields.values.get("supplier_name")),
+                    _text(record.fields.values.get("invoice_number")),
+                ),
             )
             for record in invoices
         ]
@@ -212,6 +252,159 @@ class PostgresDocumentRepository:
             if params:
                 async with conn.cursor() as cursor:
                     await cursor.executemany(sql, params)
+
+    async def save_extraction_warnings(self, document_id: UUID, warnings: list[str]) -> None:
+        async with self._pool.connection() as conn:
+            await conn.execute(
+                "UPDATE documents SET extraction_warnings = %s, updated_at = now() WHERE id = %s",
+                (warnings, document_id),
+            )
+
+    async def load_validation_input(self, document_id: UUID) -> ValidationInput:
+        columns = ", ".join(INVOICE_FIELDS)
+        async with self._pool.connection() as conn:
+            document = await (
+                await conn.execute(
+                    "SELECT extraction_warnings FROM documents WHERE id = %s", (document_id,)
+                )
+            ).fetchone()
+            earlier_file = await (
+                await conn.execute(
+                    """
+                    SELECT d.id, d.original_name FROM documents d, documents me
+                    WHERE me.id = %s AND d.id <> me.id AND d.sha256 = me.sha256
+                      AND (d.created_at, d.id) < (me.created_at, me.id)
+                    ORDER BY d.created_at, d.id LIMIT 1
+                    """,
+                    (document_id,),
+                )
+            ).fetchone()
+            rows = await (
+                await conn.execute(
+                    f"""
+                    SELECT id, sequence, method, page_start, page_end, sheet_name, source_rows,
+                           line_items, field_status, warnings, {columns}
+                    FROM invoices WHERE document_id = %s ORDER BY sequence
+                    """,
+                    (document_id,),
+                )
+            ).fetchall()
+        invoices = [
+            StoredInvoice(
+                id=row[0],
+                sequence=row[1],
+                method=ExtractionMethod(row[2]),
+                page_start=row[3],
+                page_end=row[4],
+                sheet_name=row[5],
+                source_rows=list(row[6] or []),
+                line_items=[_line_item(item) for item in row[7] or []],
+                field_status=row[8] or {},
+                warnings=list(row[9] or []),
+                values=dict(zip(INVOICE_FIELDS, row[10:], strict=True)),
+            )
+            for row in rows
+        ]
+        return ValidationInput(
+            document_id=document_id,
+            extraction_warnings=list(document[0] or []) if document else [],
+            invoices=invoices,
+            earlier_file=(
+                InvoiceRef(earlier_file[0], earlier_file[0], earlier_file[1], 0)
+                if earlier_file
+                else None
+            ),
+        )
+
+    _EARLIER_INVOICE_COLUMNS = """
+        i.id, i.document_id, d.original_name, i.sequence, i.duplicate_key, i.supplier_key,
+        i.invoice_number, i.total_amount, i.invoice_date, i.currency
+    """
+    # Documents uploaded before this one; ties on created_at are broken by id.
+    _EARLIER_DOCUMENTS = """
+        FROM invoices i
+        JOIN documents d ON d.id = i.document_id
+        JOIN documents me ON me.id = %s
+        WHERE i.document_id <> me.id AND (d.created_at, d.id) < (me.created_at, me.id)
+    """
+
+    async def find_earlier_duplicates(
+        self, document_id: UUID, duplicate_keys: list[str]
+    ) -> list[EarlierInvoice]:
+        sql = f"""
+            SELECT {self._EARLIER_INVOICE_COLUMNS} {self._EARLIER_DOCUMENTS}
+              AND i.duplicate_key = ANY(%s)
+            ORDER BY d.created_at, d.id, i.sequence
+        """
+        return await self._earlier(sql, (document_id, duplicate_keys))
+
+    async def find_earlier_lookalikes(
+        self, document_id: UUID, queries: list[PossibleDuplicateQuery]
+    ) -> list[EarlierInvoice]:
+        sql = f"""
+            SELECT {self._EARLIER_INVOICE_COLUMNS} {self._EARLIER_DOCUMENTS}
+              AND (i.supplier_key, i.invoice_date, i.total_amount) IN (
+                  SELECT * FROM unnest(%s::text[], %s::date[], %s::numeric[])
+              )
+            ORDER BY d.created_at, d.id, i.sequence
+            LIMIT 1000
+        """
+        return await self._earlier(
+            sql,
+            (
+                document_id,
+                [q.supplier_key for q in queries],
+                [q.invoice_date for q in queries],
+                [q.total_amount for q in queries],
+            ),
+        )
+
+    async def _earlier(self, sql: str, params: tuple[Any, ...]) -> list[EarlierInvoice]:
+        async with self._pool.connection() as conn:
+            rows = await (await conn.execute(sql, params)).fetchall()
+        return [
+            EarlierInvoice(
+                ref=InvoiceRef(row[0], row[1], row[2], row[3]),
+                duplicate_key=row[4],
+                supplier_key=row[5],
+                invoice_number=row[6],
+                total_amount=row[7],
+                invoice_date=row[8],
+                currency=row[9],
+            )
+            for row in rows
+        ]
+
+    async def save_validation(
+        self, document_id: UUID, results: list[InvoiceValidation], document_issues: list[Issue]
+    ) -> None:
+        params = [
+            (
+                Jsonb([issue.to_json() for issue in result.issues]),
+                result.needs_review,
+                result.supplier_key,
+                result.duplicate_key,
+                result.invoice_id,
+                document_id,
+            )
+            for result in results
+        ]
+        async with self._pool.connection() as conn, conn.transaction():
+            if params:
+                async with conn.cursor() as cursor:
+                    await cursor.executemany(
+                        """
+                        UPDATE invoices
+                        SET issues = %s, needs_review = %s, supplier_key = %s,
+                            duplicate_key = %s, updated_at = now()
+                        WHERE id = %s AND document_id = %s
+                        """,
+                        params,
+                    )
+            await conn.execute(
+                "UPDATE documents SET issues = %s, updated_at = now() WHERE id = %s",
+                (Jsonb([issue.to_json() for issue in document_issues]), document_id),
+            )
 
     async def touch(self, document_id: UUID) -> None:
         async with self._pool.connection() as conn:

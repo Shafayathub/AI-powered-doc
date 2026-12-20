@@ -36,8 +36,10 @@ _TOTAL = re.compile(
     r"balance\s*due|gesamtbetrag|summe)\b(?P<rest>.*)",
     re.IGNORECASE,
 )
+# A label at the start of a line: "Bill to: Hooli", "Customer: Hooli", not "Dear customer, ...".
 _CUSTOMER = re.compile(
-    r"\b(?:bill(?:ed)?\s*to|sold\s*to|customer|client|invoice\s*to)\b\s*[:\-]?\s*(?P<rest>.+)",
+    r"^\s*(?:(?:bill(?:ed)?\s*to|sold\s*to|invoice\s*to)\b\s*[:\-]?"
+    r"|(?:customer|client)(?:\s*name)?\s*:)\s*(?P<rest>\w.*)",
     re.IGNORECASE,
 )
 _TAX_ID = re.compile(
@@ -148,6 +150,7 @@ def extract_with_rules(text: str) -> dict[str, Any]:
                 found["currency"] = code
                 break
     # A company-name guess is only worth making on something that looks like an invoice.
-    if found and (supplier := _supplier_guess(lines)):
+    invoice_signals = ("invoice_number", "invoice_date", "total_amount", "subtotal")
+    if any(name in found for name in invoice_signals) and (supplier := _supplier_guess(lines)):
         found["supplier_name"] = supplier
     return found

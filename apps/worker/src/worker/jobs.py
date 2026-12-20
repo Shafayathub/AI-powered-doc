@@ -20,11 +20,13 @@ from worker.extraction.types import DocumentKind, DocumentReader, ExtractedPage
 from worker.invoices.extractor import InvoiceExtractor
 from worker.repository import DocumentRepository
 from worker.storage import resolve_storage_path
+from worker.validation.validator import COMPLETED, DocumentValidator
 
 logger = logging.getLogger(__name__)
 
 EXTRACTION_STAGE = "text_extraction"
 INVOICE_STAGE = "invoice_extraction"
+VALIDATION_STAGE = "validation"
 _END = object()
 
 
@@ -71,9 +73,11 @@ class DocumentProcessor:
         ocr_dpi: int = 200,
         reader_factory: ReaderFactory | None = None,
         invoice_extractor: InvoiceExtractor | None = None,
+        validator: DocumentValidator | None = None,
     ) -> None:
         self._repository = repository
         self._invoice_extractor = invoice_extractor
+        self._validator = validator
         self._storage_dir = storage_dir
         self._open_reader: ReaderFactory = reader_factory or (
             lambda path, kind: open_reader(path, kind, engine, ocr_dpi)
@@ -112,6 +116,16 @@ class DocumentProcessor:
                 await self._record_event(
                     document_id, stage, "SUCCEEDED", result.message, elapsed_ms()
                 )
+
+            final_status = COMPLETED
+            if self._validator is not None:
+                stage, started = VALIDATION_STAGE, time.perf_counter()
+                await self._record_event(document_id, stage, "STARTED")
+                verdict = await self._validator.run(document_id)
+                final_status = verdict.status
+                await self._record_event(
+                    document_id, stage, "SUCCEEDED", verdict.message, elapsed_ms()
+                )
         except DocumentProcessingError as error:
             logger.info("Document %s failed: %s (%s)", document_id, error.message, error.code)
             await self._repository.fail(document_id, error.code, error.message)
@@ -137,8 +151,8 @@ class DocumentProcessor:
             )
             raise
 
-        await self._repository.complete(document_id)
-        return {"documentId": str(document_id), "status": "COMPLETED"}
+        await self._repository.complete(document_id, final_status)
+        return {"documentId": str(document_id), "status": final_status}
 
     async def _record_event(
         self,

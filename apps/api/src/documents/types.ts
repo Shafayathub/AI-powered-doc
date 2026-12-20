@@ -5,6 +5,7 @@ import type {
   FieldSource,
   FieldStatus,
   InvoiceField,
+  ValidationIssue,
 } from '@repo/shared';
 
 export interface NewDocument {
@@ -41,6 +42,12 @@ export interface DocumentDetails {
   processingStartedAt: Date | null;
   processingCompletedAt: Date | null;
   invoiceCount: number;
+  /** Invoices with at least one validation error. */
+  reviewCount: number;
+  /** Notes from invoice extraction, e.g. no_invoice_found or llm_unavailable. */
+  extractionWarnings: string[];
+  /** Document-level validation issues (no invoice found, same file uploaded before...). */
+  issues: ValidationIssue[];
   events: DocumentEvent[];
 }
 
@@ -85,6 +92,9 @@ export interface InvoiceRecord extends InvoiceValues {
   lineItems: InvoiceLineItem[];
   fieldStatus: Partial<Record<InvoiceField, FieldState>>;
   warnings: string[];
+  issues: ValidationIssue[];
+  /** True when any issue is an error: a person must check this invoice. */
+  needsReview: boolean;
 }
 
 export interface Page<T> {
@@ -92,12 +102,22 @@ export interface Page<T> {
   items: T[];
 }
 
+export interface InvoiceFilter {
+  /** Only invoices that do (true) or do not (false) need review. */
+  needsReview?: boolean | undefined;
+}
+
 export interface DocumentRepository {
   create(document: NewDocument): Promise<void>;
   delete(id: string): Promise<void>;
   findById(id: string): Promise<DocumentDetails | null>;
   listPages(id: string, offset: number, limit: number): Promise<Page<DocumentPageRecord>>;
-  listInvoices(id: string, offset: number, limit: number): Promise<Page<InvoiceRecord>>;
+  listInvoices(
+    id: string,
+    offset: number,
+    limit: number,
+    filter?: InvoiceFilter,
+  ): Promise<Page<InvoiceRecord>>;
 }
 
 export interface DocumentQueue {

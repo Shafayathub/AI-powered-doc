@@ -158,7 +158,16 @@ async def test_pages_that_are_not_invoices_are_skipped() -> None:
         [SourcePage(1, "Dear customer, our office moves in May.")], make_client(endpoint)
     )
     assert invoices == []
-    assert "no_invoice_found" in summary.warnings
+    assert summary.warnings == ["not_an_invoice:pages_1-1", "no_invoice_found"]
+
+
+async def test_a_skipped_page_that_still_looks_like_an_invoice_is_marked_for_review() -> None:
+    endpoint = FakeEndpoint()
+    endpoint.queue("alpha", batch(answer("D1", is_invoice=False)))
+    _, summary = await _run(
+        [SourcePage(1, "BILL TO Hooli ... Amount due 4?.00 (smudged)")], make_client(endpoint)
+    )
+    assert "possible_invoice_skipped:pages_1-1" in summary.warnings
 
 
 async def test_the_per_document_model_budget_is_respected() -> None:
@@ -222,7 +231,7 @@ async def test_an_invoice_the_model_left_empty_is_not_stored() -> None:
         [SourcePage(1, "Terms and conditions apply.")], make_client(endpoint)
     )
     assert invoices == []
-    assert "no_invoice_fields:pages_1-1" in summary.warnings
+    assert "possible_invoice_skipped:pages_1-1" in summary.warnings  # the model called it one
 
 
 async def test_truncation_is_reported_for_the_document() -> None:

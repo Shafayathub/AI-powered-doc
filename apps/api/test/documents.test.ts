@@ -237,6 +237,19 @@ describe('GET /api/v1/documents/:id/invoices', () => {
     lineItems: [],
     fieldStatus: { dueDate: { status: 'missing' as const } },
     warnings: [],
+    issues:
+      sequence === 2
+        ? [
+            {
+              code: 'total_mismatch' as const,
+              severity: 'error' as const,
+              field: 'totalAmount',
+              message: 'Subtotal 100.00 + tax 20.00 = 120.00, but the total is 125.00.',
+              details: { expected: '120.00', actual: '125.00' },
+            },
+          ]
+        : [],
+    needsReview: sequence === 2,
   });
 
   it('lists the invoices found in a document, in order', async () => {
@@ -253,14 +266,32 @@ describe('GET /api/v1/documents/:id/invoices', () => {
     expect(res.body.items).toEqual([invoice(2)]);
   });
 
-  it('reports the invoice count with the document', async () => {
+  it('reports the invoice and review counts with the document', async () => {
     const created = await upload().attach('files', PDF_BYTES, 'invoice.pdf');
     const id: string = created.body.accepted[0].id;
     ctx.documents.invoices.set(id, [invoice(1), invoice(2)]);
     const res = await request(ctx.app)
       .get(`/api/v1/documents/${id}`)
       .set('x-api-key', TEST_API_KEY);
-    expect(res.body.invoiceCount).toBe(2);
+    expect(res.body).toMatchObject({ invoiceCount: 2, reviewCount: 1, issues: [] });
+  });
+
+  it('filters to the invoices that need review', async () => {
+    const created = await upload().attach('files', PDF_BYTES, 'invoice.pdf');
+    const id: string = created.body.accepted[0].id;
+    ctx.documents.invoices.set(id, [invoice(1), invoice(2), invoice(3)]);
+    const flagged = await request(ctx.app)
+      .get(`/api/v1/documents/${id}/invoices?needsReview=true`)
+      .set('x-api-key', TEST_API_KEY);
+    expect(flagged.body).toMatchObject({ total: 1, items: [invoice(2)] });
+    const clean = await request(ctx.app)
+      .get(`/api/v1/documents/${id}/invoices?needsReview=false`)
+      .set('x-api-key', TEST_API_KEY);
+    expect(clean.body.total).toBe(2);
+    const bad = await request(ctx.app)
+      .get(`/api/v1/documents/${id}/invoices?needsReview=yes`)
+      .set('x-api-key', TEST_API_KEY);
+    expect(bad.status).toBe(400);
   });
 
   it('returns 404 for an unknown document', async () => {
